@@ -1,0 +1,12 @@
+{
+  "name": "kdmc-store-demo-tests",
+  "private": true,
+  "scripts": {
+    "test": "node build.cjs && node --test --test-concurrency=1 tests/*.test.cjs",
+    "test:core": "node --test tests/core.test.cjs",
+    "test:browser": "node build.cjs && node --test tests/browser.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}

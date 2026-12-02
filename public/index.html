@@ -1,0 +1,988 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KDMC Store Management</title>
+<style>
+/* KDMC locally operated facility workspace. */
+:root{--ink:#122935;--muted:#526773;--nav:#142d39;--nav-light:#203d4b;--accent:#006956;--accent-dark:#005441;--mint:#e3f2ea;--line:#d9e4e6;--paper:#fff;--page:#f3f6f5;--amber:#83540b;--amber-bg:#fdf0d2;--red:#a12d38;--red-bg:#ffeaed;--radius:12px;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--page);font-size:16px}
+button,input,select,textarea{font:inherit}
+button,select{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.54}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #2a8e7d;outline-offset:3px}
+header{background:var(--nav);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px clamp(16px,3vw,42px);min-height:78px}
+.brand{display:flex;align-items:center;gap:13px}.mark{display:grid;place-items:center;width:42px;height:42px;background:#c9eee2;color:#154b40;border-radius:11px;font-size:28px;font-weight:700}
+.brand strong{display:block;font-size:19px}.brand small{color:#c1d6d9}
+.role-switch{display:flex;align-items:center;gap:10px}.role-switch span{color:#c1d6d9;font-size:14px;white-space:nowrap}.role-switch select{min-width:min(34vw,230px);background:var(--nav-light);border:1px solid #68818a;color:#fff}
+#layout{display:grid;grid-template-columns:214px minmax(0,1fr);min-height:calc(100vh - 78px);max-width:1600px;margin:auto}
+aside{padding:24px 14px 20px;border-right:1px solid var(--line);background:#ecf2f1}
+.side-title{padding:3px 12px 14px;font-size:13px;color:var(--muted);font-weight:700}
+nav{display:grid;gap:5px}nav button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;width:100%;border:0;background:transparent;padding:12px;border-radius:8px;color:var(--ink);font-weight:600}nav button:hover{background:#dce9e6}nav button[aria-current]{background:var(--accent);color:#fff}
+.count{border:1px solid currentColor;font-size:12px;padding:0 5px;border-radius:12px}
+main{padding:30px clamp(20px,3vw,44px) 44px;width:100%;max-width:1360px;margin:0 auto}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,4vw,43px);line-height:1.12;letter-spacing:-.035em}h2{font-size:21px;letter-spacing:-.015em}h3{font-size:17px}
+p{line-height:1.48}.muted,.eyebrow{color:var(--muted)}.small{font-size:14px}.eyebrow{font-size:13px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+.page-head{display:flex;justify-content:space-between;align-items:end;gap:17px;margin-bottom:22px}.page-head h1{margin:5px 0}.page-head p{margin-top:6px}
+.hero{border-radius:var(--radius);background:linear-gradient(110deg,#183d48,#1f5756);color:white;padding:clamp(21px,4vw,36px);display:grid;gap:18px;margin-bottom:22px;grid-template-columns:minmax(0,1fr) auto;align-items:center}.hero p{color:#d2e8e5;margin-top:10px}.hero .eyebrow{color:#bde9db}.hero button{background:#e1f5ed;color:#134638;border-color:#e1f5ed;white-space:nowrap}
+.section{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:21px;margin-bottom:17px}.section h2{margin-bottom:12px}.section h3{margin-bottom:7px}.row h2{margin-bottom:0}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}.actions,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.between{justify-content:space-between}.stack{display:grid;gap:13px}.number{font-variant-numeric:tabular-nums;font-weight:650}
+.row + .row{margin-top:8px}.divider{border:0;border-top:1px solid var(--line);margin:16px 0}
+.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-weight:650;border:1px solid #b5cbca;background:white;color:#175545;padding:9px 13px;border-radius:8px;white-space:normal}
+.button:hover{background:#eef7f1}.primary{color:white;background:var(--accent);border-color:var(--accent)}.primary:hover{background:var(--accent-dark)}.danger{color:var(--red);border-color:#e9b5b8}.quiet{background:none}
+.badge{display:inline-block;font-size:13px;font-weight:650;border-radius:99px;padding:4px 9px;background:#edf2f4;color:#405461;white-space:nowrap}.good{background:var(--mint);color:#145744}.wait{background:var(--amber-bg);color:var(--amber)}.bad{background:var(--red-bg);color:var(--red)}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}th{font-size:13px;color:var(--muted);font-weight:700}th,td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:0}th:first-child,td:first-child{padding-left:0}.right{text-align:right}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;align-items:end}
+label{display:grid;gap:5px;font-weight:600;font-size:14px}label small{font-weight:400;color:var(--muted)}
+input,select,textarea{min-width:0;width:100%;padding:9px 10px;border:1px solid #b4c8cc;border-radius:7px;color:var(--ink);background:var(--paper)} textarea{min-height:69px;resize:vertical}
+.form-table{display:grid;gap:8px;margin:14px 0}.form-line{display:grid;grid-template-columns:minmax(170px,2fr) minmax(75px,1fr) auto;gap:10px;align-items:end}.dispense-line{grid-template-columns:minmax(220px,3fr) minmax(75px,1fr) auto}
+.metric{margin-top:10px;display:flex;gap:8px 20px;flex-wrap:wrap}.metric b{display:block;font-size:21px}.metric div>span{font-size:13px;color:var(--muted)}
+.rule{background:#e8f3ee;padding:10px 12px;border-radius:8px;color:#224e43;font-size:14px}.empty{padding:19px 0;color:var(--muted)}
+.list-row{padding:11px 0;border-bottom:1px solid var(--line)}.list-row:last-child{border-bottom:0}.alert-title{color:var(--amber)}
+#flash{position:fixed;z-index:10;bottom:20px;right:20px;background:var(--nav);color:white;padding:13px 17px;border-radius:9px;max-width:min(420px,90vw);box-shadow:0 5px 21px #12293533}
+#flash.error{background:#852b34}
+.demo-notice{padding:10px clamp(16px,3vw,42px);background:#fff3d8;color:#65430b;border-bottom:1px solid #ead7a7;font-size:14px;line-height:1.45}
+.facility-tree{list-style:none;margin:18px 0 0;padding-left:20px;border-left:2px solid #c8d9d7}.facility-tree li{padding:7px 0 7px 15px}.facility-tree ul{list-style:none;margin:6px 0 0 10px;padding-left:16px;border-left:1px solid #d9e4e6}.tree-node{display:flex;align-items:center;gap:10px;padding:10px 13px;background:#f6faf8;border:1px solid var(--line);border-radius:8px}.tree-node .muted{margin-left:auto}
+.facility-stock-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:12px;margin-top:17px}
+.facility-stock-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;padding:17px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);cursor:pointer;min-height:138px}
+.facility-stock-card:hover{border-color:var(--accent);box-shadow:0 5px 18px #12293516;transform:translateY(-1px)}
+.facility-stock-card strong{font-size:16px}.facility-stock-card b{font-size:23px;font-variant-numeric:tabular-nums}.stock-actions{margin-bottom:13px}
+html[data-theme="dark"]{--ink:#e5eff1;--muted:#a6bac2;--nav:#101d26;--nav-light:#203440;--accent:#43bd9e;--accent-dark:#2fa485;--mint:#183b31;--line:#2a3b45;--paper:#17242e;--page:#0e171e;--amber:#e7bf6f;--amber-bg:#3a301b;--red:#ff9da5;--red-bg:#41232b;color-scheme:dark}
+html[data-theme="dark"] aside{background:#131f27}
+html[data-theme="dark"] nav button:hover{background:#253842}
+html[data-theme="dark"] nav button[aria-current]{color:#08251e}
+html[data-theme="dark"] .button{background:#1c2c35;color:#d7ece5;border-color:#47605f}
+html[data-theme="dark"] .button:hover{background:#294039}
+html[data-theme="dark"] .button.primary{background:var(--accent);border-color:var(--accent);color:#08251e}
+html[data-theme="dark"] .button.primary:hover{background:var(--accent-dark)}
+html[data-theme="dark"] .button.danger{color:var(--red);border-color:#75414a}
+html[data-theme="dark"] .button.quiet{background:transparent}
+html[data-theme="dark"] .badge{background:#2a3a44;color:#d2e0e4}
+html[data-theme="dark"] .good{background:var(--mint);color:#93dfbd}
+html[data-theme="dark"] .wait{background:var(--amber-bg);color:var(--amber)}
+html[data-theme="dark"] .bad{background:var(--red-bg);color:var(--red)}
+html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{border-color:#435761}
+html[data-theme="dark"] select option{background:var(--paper);color:var(--ink)}
+html[data-theme="dark"] .rule{background:#203a33;color:#c5e4d7}
+html[data-theme="dark"] .demo-notice{background:#382e1b;color:#f1d797;border-color:#5b4a27}
+html[data-theme="dark"] .facility-tree{border-color:#40545c}
+html[data-theme="dark"] .facility-tree ul{border-color:#40545c}
+html[data-theme="dark"] .tree-node{background:#1a2a32}
+html[data-theme="dark"] .facility-stock-card{background:var(--paper);color:var(--ink)}
+html[data-theme="dark"] .facility-stock-card:hover{box-shadow:0 5px 18px #0005}
+html[data-theme="dark"] button:focus-visible,html[data-theme="dark"] input:focus-visible,html[data-theme="dark"] select:focus-visible,html[data-theme="dark"] textarea:focus-visible,html[data-theme="dark"] a:focus-visible{outline-color:#75d8bf}
+.header-tools{display:flex;align-items:center;gap:12px}
+.theme-toggle{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 11px;border:1px solid #68818a;border-radius:8px;background:transparent;color:#fff;font-weight:600;white-space:nowrap}
+.theme-toggle:hover{background:#294553}
+[hidden]{display:none!important}
+@media(max-width:850px){#layout{grid-template-columns:164px minmax(0,1fr)}.split{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.hero .actions{justify-content:start}}
+@media(max-width:600px){header{align-items:start;flex-direction:column;gap:11px;padding:12px 15px}.header-tools{width:100%;justify-content:space-between}.role-switch{width:auto;flex:1}.role-switch select{flex:1}.theme-toggle{padding:8px 10px}#layout{display:block}aside{padding:7px 13px;border-right:0;border-bottom:1px solid var(--line)}nav{display:flex;overflow:auto;gap:3px;padding:3px 0}nav button{width:auto;white-space:nowrap;padding:8px;font-size:14px}.side-title{display:none}main{padding:17px 14px}.section{padding:15px}.form-line,.dispense-line{grid-template-columns:1fr minmax(70px,.5fr);gap:6px}.form-line button{grid-column:1/-1;justify-self:start;padding:5px 8px}.page-head{align-items:start;flex-direction:column}.table-wrap{margin-right:-8px}}
+</style>
+<header>
+  <div class="brand"><div class="mark" aria-hidden="true">+</div><div><strong>KDMC Store Management</strong><small>Government pharmacy inventory</small></div></div>
+  <div class="header-tools"><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false"><span aria-hidden="true">☾</span><span>Dark mode</span></button><label class="role-switch" for="role"><span>Demo role</span><select id="role"></select></label></div>
+</header>
+<div class="demo-notice" role="note"><strong>Public demo only.</strong> Sample data is stored in this browser. Roles are simulated, not authenticated. Use fictional patient details; this is not a live KDMC service.</div>
+<div id="layout">
+  <aside><div class="side-title" id="scope"></div><nav aria-label="Store workspace" id="nav"></nav></aside>
+  <main id="main" aria-label="Workspace"></main>
+</div>
+<footer class="app-credit">Coded by Gandhar</footer>
+<div id="flash" role="status" hidden></div>
+<script>
+const KDMC = (() => {
+  const today = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata', year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const timestamp = () => new Date().toISOString();
+  const validDate = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
+  const offset = days => {
+    const now = new Date();
+    now.setUTCDate(now.getUTCDate() + days);
+    return now.toISOString().slice(0,10);
+  };
+  const facilities = {
+    cds:{name:'Central Drug Store',type:'CDS'}, kds:{name:'Kalyan Divisional Store',type:'DS',parent:'cds'},
+    dds:{name:'Dombivli Divisional Store',type:'DS',parent:'cds'},
+    x:{name:'UPHC X',type:'UPHC',parent:'kds'},y:{name:'UPHC Y',type:'UPHC',parent:'kds'},
+    kr:{name:'Kalyan RPHC',type:'RPHC',parent:'kds'}, dz:{name:'Dombivli UPHC',type:'UPHC',parent:'dds'},
+    dr:{name:'Dombivli RPHC',type:'RPHC',parent:'dds'},
+    a:{name:'HWC A',type:'HWC',parent:'x'}, b:{name:'HWC B',type:'HWC',parent:'x'},
+    c:{name:'HWC C',type:'HWC',parent:'y'}, d:{name:'HWC D',type:'HWC',parent:'y'},
+    e:{name:'HWC E',type:'HWC',parent:'kr'}, f:{name:'HWC F',type:'HWC',parent:'dr'}
+  };
+  const officers = {
+    cpo:'Chief Pharmacy Officer', mo:'Medical Officer', moh:'Medical Officer of Health',
+    dc:'Deputy Commissioner', ac:'Adjunct Commissioner', com:'Commissioner'
+  };
+  const chain = ['cds',...Object.keys(officers)];
+  const roles = {};
+  Object.keys(facilities).forEach(site => {
+    roles[site] = {site,kind:facilities[site].type === 'HWC' ? 'counter' : 'supervisor'};
+  });
+  roles.xentry = {site:'x',kind:'counter'};
+  roles.aread = {site:'a',kind:'reader'};
+  Object.keys(officers).forEach(role => { roles[role] = {site:'cds',kind:'officer'}; });
+  const categories=['Tablets','Syrups','Salines','Solutions','Vials','Syringes','Cotton','Surgical equipment','Other medicines'];
+  const items = {
+    syringe5:{name:'Sterile syringe · 5 mL',size:'5 mL',unit:'units',whole:true,category:'Syringes'},
+    syringe10:{name:'Sterile syringe · 10 mL',size:'10 mL',unit:'units',whole:true,category:'Syringes'},
+    syringe20:{name:'Sterile syringe · 20 mL',size:'20 mL',unit:'units',whole:true,category:'Syringes'},
+    tablet:{name:'Paracetamol · 500 mg · 50 tablets/strip',size:'50 tablets/strip',unit:'strips',whole:true,packUnit:'strips',perPack:50,category:'Tablets'},
+    saline100:{name:'Normal saline · 100 mL',size:'100 mL',unit:'units',whole:true,category:'Salines'},
+    saline500:{name:'Normal saline · 500 mL',size:'500 mL',unit:'units',whole:true,category:'Salines'},
+    saline1000:{name:'Normal saline · 1,000 mL',size:'1,000 mL',unit:'units',whole:true,category:'Salines'},
+    syrup:{name:'Paracetamol syrup · 100 mL',size:'100 mL',unit:'bottles',whole:true,category:'Syrups'},
+    solution:{name:'Antiseptic solution',size:'1 L',unit:'L',category:'Solutions'},
+    cotton:{name:'Absorbent cotton',size:'500 g',unit:'packs',whole:true,category:'Cotton'},
+    vial5:{name:'Injection vial · 5 mL',size:'5 mL',unit:'vials',whole:true,category:'Vials'},
+    vial10:{name:'Injection vial · 10 mL',size:'10 mL',unit:'vials',whole:true,category:'Vials'},
+    vial30:{name:'Injection vial · 30 mL',size:'30 mL',unit:'vials',whole:true,category:'Vials'}
+  };
+  const roleLabel = id => officers[id] || (id === 'aread' ? 'HWC A · Read only' :
+    id === 'xentry' ? 'UPHC X · Counter' : facilities[id]?.name);
+  const label = id => facilities[id]?.name || officers[id] || id;
+  function inBranch(root,site) {
+    for (let current = site; current; current = facilities[current]?.parent) if (current === root) return true;
+    return false;
+  }
+  const canSeeSite = (role,site) => roles[role].kind === 'supervisor' || roles[role].kind === 'officer'
+    ? inBranch(roles[role].site,site) : roles[role].site === site;
+  const isFacilitySupervisor = role => roles[role].kind === 'supervisor';
+  const canCounter = role => ['counter','supervisor'].includes(roles[role].kind)
+    && ['HWC','UPHC','RPHC'].includes(facilities[roles[role].site].type);
+  const fmt = value => Number(Number(value).toFixed(4));
+  function must(condition,message) { if (!condition) throw new Error(message); }
+  function qty(value,item,zero = false) {
+    const n = Number(value);
+    must(Number.isFinite(n) && (zero ? n >= 0 : n > 0) &&
+      (!items[item].whole || Number.isInteger(n)) && n === fmt(n), 'Enter a valid quantity in the item’s unit.');
+    return n;
+  }
+  const positive = n => fmt(Math.max(n,0));
+  const makeId = (state,prefix) => prefix + '-' + (++state.sequence);
+  function history(state,kind,site,role,detail) {
+    state.history.unshift({kind,site,staff:roleLabel(role),detail,time:timestamp()});
+  }
+  function stockRow(state,site,item,batch) {
+    return state.stock.find(row => row.site === site && row.item === item && row.batch === batch);
+  }
+  function addStock(state, row) {
+    const old = stockRow(state,row.site,row.item,row.batch);
+    if (old) {
+      must(old.expiry === row.expiry,'This batch already has a different expiry at this facility.');
+      for(const key of ['manufacturedOn','manufacturer','supplier','company','unitCost'])
+        if(old[key]!==undefined&&row[key]!==undefined)must(old[key]===row[key],'This batch already has different '+key+' details.');
+      old.qty = fmt(old.qty + row.qty);
+      for(const key of ['manufacturedOn','manufacturer','supplier','company','unitCost'])if(old[key]===undefined&&row[key]!==undefined)old[key]=row[key];
+    } else state.stock.push({...row});
+  }
+  function reserved(state,row,exclude) {
+    return state.transfers.filter(t => t.id !== exclude && t.status === 'Reserved' && t.source === row.site &&
+      t.item === row.item && t.batch === row.batch).reduce((sum,t) => sum + t.qty,0);
+  }
+  function usable(state,row,exclude) {
+    if (row.expiry < today()) return 0;
+    return positive(row.qty - reserved(state,row,exclude));
+  }
+  const floor = (state,site,item) => state.floors[site]?.[item] ?? null;
+  const available = (state,site,item,exclude) => fmt(state.stock.filter(row => row.site === site && row.item === item)
+    .reduce((sum,row) => sum + usable(state,row,exclude),0));
+  function transferable(state,row,exclude) {
+    const localFloor = floor(state,row.site,row.item);
+    if (facilities[row.site].type === 'HWC' && localFloor === null) return 0;
+    return Math.min(usable(state,row,exclude),positive(available(state,row.site,row.item,exclude) - (localFloor || 0)));
+  }
+  function destinationDivision(site) {
+    let cursor = site;
+    while (cursor && facilities[cursor].type !== 'DS') cursor = facilities[cursor].parent;
+    return cursor;
+  }
+  function route(source,dest) {
+    const from = destinationDivision(source);
+    const to = destinationDivision(dest);
+    return [...new Set(from && to && from !== to ? [source,from,to,dest] : [source,dest])];
+  }
+  function request(state,id) { const result = state.requests.find(entry => entry.id === id); must(result,'Request unavailable.'); return result; }
+  function lineOf(req,id) { const result = req.lines.find(line => line.id === id); must(result,'Request line unavailable.'); return result; }
+  function transfer(state,id) { const result = state.transfers.find(entry => entry.id === id); must(result,'Transfer unavailable.'); return result; }
+  const outstanding = line => positive(line.qty - line.received - line.cancelled);
+  const commitment = (state,line) => fmt(state.transfers.filter(t => t.line === line.id)
+    .reduce((sum,t) => sum + positive(t.qty - t.received - t.loss),0) +
+    (state.supplyRequests||[]).filter(s=>s.line===line.id&&s.status==='Pending').reduce((sum,s)=>sum+s.qty,0));
+  const uncovered = (state,line) => positive(outstanding(line) - commitment(state,line));
+  function consolidatedReady(state,req,line) {
+    if (!line.consolidationOrderId) return true;
+    const order=state?.requests.find(r=>r.id===line.consolidationOrderId);
+    return !!order?.lines.some(l=>l.item===line.item&&l.received>0);
+  }
+  const canReview = (role,req,line,state) => ['supervisor','officer'].includes(roles[role]?.kind) &&
+    line.decision==='Pending' && (!line.case || line.case.status !== 'Reviewing') &&
+    roles[role].site!==(req.destination||req.site) && inBranch(roles[role].site,req.destination||req.site) &&
+    (facilities[req.site]?.type!=='HWC' || facilities[req.site].parent===roles[role].site) && consolidatedReady(state,req,line) &&
+    (facilities[req.site]?.type!=='HWC' || !!line.consolidationOrderId);
+  const canAct = (role,line,req) => isFacilitySupervisor(role) && line.queue === roles[role].site &&
+    line.decision==='Approved' && (!line.case || line.case.status !== 'Reviewing') && !!req;
+  const canOfficer = (role,line) => line.case?.status === 'Reviewing' && chain[line.case.step] === role;
+  const canManageTransfer = (role,t) => (t.supplyRequestId ? roles[role]?.site===t.source : isFacilitySupervisor(role) && inBranch(roles[role].site,t.authority));
+  const readyToReceive = t => t.status === 'In transit' && t.leg === t.path.length - 2;
+  const requestStatus = req => req.lines.some(l => l.decision === 'Pending') ? 'Pending'
+    : req.lines.every(l => l.decision === 'Approved') ? 'Approved'
+    : req.lines.every(l => l.decision === 'Rejected') ? 'Rejected' : 'Mixed decision';
+  function init() {
+    const state = {version:1,sequence:1034,stock:[],floors:{},requests:[],transfers:[],supplyRequests:[],history:[],dispersals:[],notices:[]};
+    ['a','b','c','d','e','f'].forEach(site => {
+      state.floors[site] = Object.fromEntries(Object.keys(items).map(item => [item,item==='tablet'?20:30]));
+    });
+    state.floors.c.syringe5 = 15;
+    [
+      ['a','syringe10','SY-A24',12,180], ['a','tablet','PT-A07',96,25], ['a','tablet','PT-A12',48,320],
+      ['a','saline500','NS-A05',20,97], ['a','syrup','PS-A02',2,72], ['a','cotton','CT-A42',6,330],
+      ['a','vial10','VL-A12',15,16], ['b','syringe10','SY-B18',40,170], ['b','tablet','PT-B08',120,320],
+      ['c','syringe10','SY-C01',25,250], ['d','cotton','CT-D03',9,300], ['e','saline1000','NS-E30',9,150],
+      ['f','syringe20','SY-F12',100,240], ['f','tablet','PT-F06',150,120], ['dr','tablet','PT-DR20',180,280],
+      ['x','tablet','PT-X15',60,294], ['y','solution','AS-Y17',12,240], ['cds','tablet','PT-CD01',800,410]
+    ].forEach(([site,item,batch,q,days]) => addStock(state,{site,item,batch,qty:q,expiry:offset(days)}));
+    const sampleLevels={cds:1200,kds:500,dds:470,x:210,y:190,kr:160,dz:175,dr:155,a:35,b:40,c:55,d:28,e:60,f:65};
+    Object.keys(facilities).forEach((site,siteIndex)=>Object.keys(items).forEach((item,itemIndex)=>{
+      if(stockRow(state,site,item,'SAMPLE-'+site.toUpperCase()+'-'+item.toUpperCase()))return;
+      if(state.stock.some(row=>row.site===site&&row.item===item))return;
+      const qty=sampleLevels[site]+((siteIndex*5+itemIndex*7)%19);
+      const expiryDays=site==='a'&&item==='saline100'?24:150+((siteIndex*11+itemIndex*13)%240);
+      addStock(state,{site,item,batch:'SAMPLE-'+site.toUpperCase()+'-'+item.toUpperCase(),qty,expiry:offset(expiryDays)});
+    }));
+    state.stock.forEach(row=>{
+      const siteIndex=Object.keys(facilities).indexOf(row.site),itemIndex=Object.keys(items).indexOf(row.item);
+      row.manufacturedOn ||= offset(-240-itemIndex);
+      row.manufacturer ||= 'Demo Manufacturer';
+      row.supplier ||= 'KDMC Demo Supplier';
+      row.company ||= 'Demo Pharma Co.';
+      row.unitCost ??= Number((8+itemIndex*3.75+(siteIndex%5)*1.4).toFixed(2));
+    });
+    createRequest(state,'a',[{item:'syringe10',qty:40}],'Routine replenishment');
+    return state;
+  }
+  function createRequest(state,role,rows,reason='',destination=roles[role].site) {
+    const site = roles[role].site;
+    must((canCounter(role) || isFacilitySupervisor(role)) && facilities[site].parent,'This role cannot submit a stock request.');
+    must(destination===site || (isFacilitySupervisor(role)&&facilities[destination]?.parent===site),
+      'A supervisor can request stock for its own facility or an immediate child facility.');
+    must(rows.length > 0 && rows.every(r => items[r.item]),'Add at least one item.');
+    must(new Set(rows.map(r => r.item)).size === rows.length,'Combine repeated products on one line.');
+    const req = {id:makeId(state,'REQ'),site,destination,requestedBy:roleLabel(role),requestedByRole:role,time:timestamp(),reason,
+      lines:rows.map(r => ({id:makeId(state,'LINE'),item:r.item,qty:qty(r.qty,r.item),received:0,cancelled:0,
+        queue:destination===site?facilities[site].parent:destination,decision:'Pending',approvals:[],trail:[]}))};
+    state.requests.unshift(req);
+    history(state,'Request submitted',site,role,req.id);
+    return req;
+  }
+  function decide(state,role,req,line,approved) {
+    must(canReview(role,req,line,state) && uncovered(state,line) > 0,'This request is not awaiting a decision within your authority.');
+    const node = roles[role].site;
+    const amount = uncovered(state,line);
+    if (line.decision === 'Pending') line.decision = approved ? 'Approved' : 'Rejected';
+    if (approved) { line.approvals.push(role); line.queue=node; }
+    else { line.cancelled = fmt(line.cancelled + amount); line.queue = null; releaseConsolidatedSources(state,req,line); }
+    line.trail.unshift({desk:label(node),action:approved ? 'Approved' : 'Rejected',quantity:amount,time:timestamp()});
+    history(state,approved ? 'Request approved' : 'Quantity rejected',node,role,req.id + ' · ' + amount);
+  }
+  function consolidationDemand(state,role) {
+    const site=roles[role]?.site;
+    if(!isFacilitySupervisor(role)||!['UPHC','RPHC','DS'].includes(facilities[site]?.type))return [];
+    const grouped=new Map();
+    for(const req of state.requests){
+      if(req.site===site||facilities[req.site]?.parent!==site)continue;
+      for(const line of req.lines){
+        const previous=line.consolidationOrderId&&state.requests.find(r=>r.id===line.consolidationOrderId);
+        const rebatched=line.decision==='Approved'&&previous&&consolidationComplete(state,previous,line.item);
+        if((line.decision!=='Pending'&&!rebatched)||(line.consolidationOrderId&&!rebatched)||uncovered(state,line)<=0)continue;
+        const row=grouped.get(line.item)||{item:line.item,qty:0,sourceLines:[]};
+        const amount=uncovered(state,line);row.qty=fmt(row.qty+amount);
+        row.sourceLines.push({requestId:req.id,lineId:line.id,requestedBy:req.requestedBy||label(req.site),qty:amount});grouped.set(line.item,row);
+      }
+    }
+    return [...grouped.values()].sort((a,b)=>items[a.item].name.localeCompare(items[b.item].name));
+  }
+  function consolidationComplete(state,order,item) {
+    const line=order.lines.find(row=>row.item===item);
+    if(!line||line.received<line.qty)return false;
+    const inbound=state.transfers.filter(t=>t.req===order.id&&t.line===line.id);
+    return inbound.length>0&&inbound.every(t=>['Received','Closed short'].includes(t.status));
+  }
+  function createConsolidatedOrder(state,role,rows) {
+    const demand=consolidationDemand(state,role),byItem=new Map(demand.map(r=>[r.item,r]));
+    must(demand.length>0,'There are no unbatched child requests to consolidate.');
+    must(rows.length>0&&rows.every(r=>items[r.item]),'Choose at least one catalogue medicine.');
+    must(new Set(rows.map(r=>r.item)).size===rows.length,'Use one row per item in the consolidated order.');
+    const normalized=rows.map(r=>({item:r.item,qty:qty(r.qty,r.item)}));
+    const order=createRequest(state,role,normalized,'Consolidated replenishment',roles[role].site);
+    order.orderType='consolidated';
+    order.consolidates=normalized.map(r=>({item:r.item,requestedQty:r.qty,childDemand:byItem.get(r.item)?.qty||0,
+      sourceLines:(byItem.get(r.item)?.sourceLines||[]).map(source=>({...source}))}));
+    for(const row of order.consolidates)for(const source of row.sourceLines){
+      const child=request(state,source.requestId),line=lineOf(child,source.lineId);line.consolidationOrderId=order.id;
+    }
+    history(state,'Consolidated order created',roles[role].site,role,order.id+' · '+normalized.length+' items');
+    return order;
+  }
+  function releaseConsolidatedSources(state,order,line) {
+    if(order.orderType!=='consolidated'||line.received>0)return;
+    const group=order.consolidates?.find(row=>row.item===line.item);
+    for(const source of group?.sourceLines||[]){
+      const child=state.requests.find(r=>r.id===source.requestId),childLine=child?.lines.find(l=>l.id===source.lineId);
+      if(childLine?.consolidationOrderId===order.id)delete childLine.consolidationOrderId;
+    }
+  }
+  function sources(state,role,req,line) {
+    if (!canAct(role,line,req)) return [];
+    return state.stock.filter(r => r.item === line.item && r.site !== req.site &&
+      !(facilities[r.site]?.type==='HWC' && facilities[r.site]?.parent===roles[role].site) &&
+      canSeeSite(role,r.site) && transferable(state,r) > 0).sort((a,b) => a.expiry.localeCompare(b.expiry));
+  }
+  function allocate(state,role,req,line,row,amount) {
+    const n = qty(amount,line.item);
+    must(sources(state,role,req,line).includes(row),'This stock source is outside your scope or unavailable.');
+    must(n <= uncovered(state,line),'The allocation exceeds the remaining uncovered quantity.');
+    must(n <= transferable(state,row),'This would exceed available stock or cross the source minimum.');
+    const t = {id:makeId(state,'TRF'),req:req.id,line:line.id,item:line.item,source:row.site,dest:req.destination||req.site,
+      authority:line.queue,batch:row.batch,expiry:row.expiry,qty:n,received:0,loss:0,status:'Reserved',
+      manufacturedOn:row.manufacturedOn,manufacturer:row.manufacturer,supplier:row.supplier,company:row.company,unitCost:row.unitCost,
+      path:route(row.site,req.destination||req.site),leg:0,time:timestamp()};
+    state.transfers.unshift(t);
+    line.trail.unshift({desk:label(line.queue),action:'Reserved at '+label(row.site),quantity:n,time:timestamp()});
+    history(state,'Stock reserved',row.site,role,t.id + ' · ' + n);
+    return t;
+  }
+  function createSupplyRequest(state,role,req,line,row,amount) {
+    const n=qty(amount,line.item), source=row.site, parent=facilities[source]?.parent;
+    must(canAct(role,line,req),'An authorized level above the requester must approve the request first.');
+    must(source!==(req.destination||req.site),'A facility cannot supply its own request.');
+    must(facilities[source]?.type==='HWC'&&parent===roles[role].site,'Choose an HWC directly managed by this UPHC or RPHC.');
+    must(row.item===line.item&&n<=uncovered(state,line),'The requested amount exceeds the outstanding request.');
+    must(n<=transferable(state,row),'The HWC must keep its protected minimum stock.');
+    const sub={id:makeId(state,'SUP'),req:req.id,line:line.id,requestedBy:roles[role].site,source,dest:roles[role].site,
+      finalDest:req.destination||req.site,
+      item:line.item,batch:row.batch,expiry:row.expiry,qty:n,status:'Pending',time:timestamp()};
+    state.supplyRequests.unshift(sub);
+    line.trail.unshift({desk:label(line.queue),action:'Requested '+n+' from '+label(source),quantity:n,time:timestamp()});
+    history(state,'Internal supply requested',source,role,sub.id+' · '+n+' '+items[line.item].unit);
+    return sub;
+  }
+  function decideSupplyRequest(state,role,sub,approved) {
+    must(sub.status==='Pending'&&roles[role]?.site===sub.source,'This supply request is not assigned to this facility.');
+    const row=stockRow(state,sub.source,sub.item,sub.batch);
+    must(row&&sub.qty<=transferable(state,row),'The protected stock limit no longer allows this transfer.');
+    if(!approved){sub.status='Rejected';history(state,'Internal supply rejected',sub.source,role,sub.id);return;}
+    const t={id:makeId(state,'TRF'),req:sub.req,line:sub.line,item:sub.item,source:sub.source,dest:sub.dest,finalDest:sub.finalDest,
+      authority:sub.requestedBy,supplyRequestId:sub.id,batch:sub.batch,expiry:sub.expiry,qty:sub.qty,received:0,loss:0,
+      manufacturedOn:row.manufacturedOn,manufacturer:row.manufacturer,supplier:row.supplier,company:row.company,unitCost:row.unitCost,
+      status:'Reserved',path:route(sub.source,sub.dest),leg:0,time:timestamp()};
+    sub.status='Approved · Ready to dispatch';sub.transfer=t.id;state.transfers.unshift(t);
+    const req=request(state,sub.req),line=lineOf(req,sub.line);
+    line.trail.unshift({desk:label(sub.source),action:'Approved supply request · '+sub.id,quantity:sub.qty,time:timestamp()});
+    history(state,'Internal supply approved',sub.source,role,sub.id+' · '+sub.qty+' '+items[sub.item].unit);
+  }
+  function escalate(state,role,req,line) {
+    must(canAct(role,line,req) && uncovered(state,line)>0,'No approved shortage to forward.');
+    const amount = uncovered(state,line);
+    if (line.queue === 'cds') {
+      must(!line.case,'This shortage already has an officer decision.');
+      line.case = {step:1,status:'Reviewing',amount};
+      line.trail.unshift({desk:label('cds'),action:'Referred to Chief Pharmacy Officer',quantity:amount,time:timestamp()});
+    } else {
+      const next = facilities[line.queue].parent;
+      must(next,'No further review level.');
+      line.trail.unshift({desk:label(line.queue),action:'Forwarded to '+label(next),quantity:amount,time:timestamp()});
+      line.queue = next;
+    }
+  }
+  function officerDecision(state,role,req,line,approved) {
+    must(canOfficer(role,line),'This decision belongs to another approval desk.');
+    line.trail.unshift({desk:label(role),action:approved?'Approved officer step':'Rejected officer step',
+      quantity:line.case.amount,time:timestamp()});
+    if (!approved) {
+      releaseConsolidatedSources(state,req,line);
+      line.case.status = 'Rejected';
+      const remainder = uncovered(state,line);
+      if (line.received === 0 && commitment(state,line) === 0) line.decision = 'Rejected';
+      line.cancelled = fmt(line.cancelled + remainder);
+      line.queue = null;
+    } else if (line.case.step === chain.length-1) {
+      line.case.status = 'Approved · Awaiting stock';
+      line.queue = 'cds';
+    } else line.case.step++;
+    history(state,'Officer decision','cds',role,req.id);
+  }
+  function dispatch(state,role,t) {
+    must(canManageTransfer(role,t),'Only the supervising branch can dispatch this transfer.');
+    if (t.status === 'Staged') {
+      t.leg++;
+    } else {
+      must(t.status === 'Reserved','This transfer cannot be dispatched again.');
+      const row = stockRow(state,t.source,t.item,t.batch);
+      must(row && t.qty <= transferable(state,row,t.id),'Stock availability changed. The protected quantity still applies.');
+      row.qty = fmt(row.qty - t.qty);
+    }
+    t.status = 'In transit';
+    history(state,'Stock dispatched',t.path[t.leg],role,t.id + ' · ' + t.qty+' '+items[t.item].unit);
+  }
+  function stage(state,role,t) {
+    must(canManageTransfer(role,t) && t.status === 'In transit' && !readyToReceive(t),'No intermediate receipt is due.');
+    t.status = 'Staged';
+    history(state,'Stock staged',t.path[t.leg+1],role,t.id + ' · ' + t.qty);
+  }
+  function receive(state,role,t,amount) {
+    must(canCounter(role) && roles[role].site === t.dest && readyToReceive(t),'This receipt must be confirmed at its destination.');
+    const n = qty(amount,t.item);
+    must(n <= positive(t.qty-t.received-t.loss),'Quantity exceeds the remaining shipment.');
+    must(t.expiry >= today(),'This batch has expired. Ask the supervising store to resolve the shipment.');
+    addStock(state,{site:t.dest,item:t.item,batch:t.batch,expiry:t.expiry,qty:n,manufacturedOn:t.manufacturedOn,
+      manufacturer:t.manufacturer,supplier:t.supplier,company:t.company,unitCost:t.unitCost});
+    t.received = fmt(t.received + n);
+    const req=request(state,t.req),line = lineOf(req,t.line);
+    if(t.dest===(req.destination||req.site))line.received = fmt(line.received + n);
+    if (t.received + t.loss >= t.qty) t.status = 'Received';
+    history(state,'Stock received',t.dest,role,t.req + ' · ' + n + ' ' + items[t.item].unit);
+  }
+  function resolveLoss(state,role,t) {
+    must(canManageTransfer(role,t) && readyToReceive(t),'No final-leg shortage is available to resolve.');
+    const amount = positive(t.qty-t.received-t.loss);
+    must(t.received > 0 && amount > 0,'Record a partial receipt before closing the short shipment.');
+    t.loss = fmt(t.loss + amount);
+    t.status = 'Closed short';
+    const line = lineOf(request(state,t.req),t.line);
+    if (!line.queue) line.queue = t.authority;
+    history(state,'Short shipment resolved',t.dest,role,t.id + ' · ' + amount + ' outstanding on request');
+  }
+  function dispense(state,role,patient,rows) {
+    must(canCounter(role),'This role cannot dispense.');
+    must(patient.name.trim(),'Enter the patient name.');
+    must(!patient.aadhaar || /^\d{12}$/.test(patient.aadhaar),'Enter a 12-digit Aadhaar number or leave it blank.');
+    must(rows.length>0,'Add at least one batch.');
+    const site = roles[role].site;
+    const combined = new Map();
+    for (const input of rows) {
+      const batch = stockRow(state,site,input.item,input.batch);
+      must(batch,'Select an available batch.');
+      const n = qty(input.qty,input.item);
+      combined.set(batch,fmt((combined.get(batch)||0)+n));
+    }
+    for (const [batch,n] of combined) must(n <= usable(state,batch),'Quantity exceeds the usable, unreserved stock in a selected batch.');
+    const record = {id:makeId(state,'DSP'),site,staff:roleLabel(role),time:timestamp(),patient:{
+      name:patient.name.trim(),aadhaarLast4:patient.aadhaar?patient.aadhaar.slice(-4):'',phone:patient.phone||'',address:patient.address||''},
+      rows:[...combined].map(([batch,n]) => ({item:batch.item,batch:batch.batch,expiry:batch.expiry,qty:n}))};
+    for (const [batch,n] of combined) batch.qty = fmt(batch.qty - n);
+    state.dispersals.unshift(record);
+    history(state,'Free issue confirmed',site,role,record.id+' · '+record.rows.length+' batch entries');
+    return record;
+  }
+  function supplierReceipt(state,role,row) {
+    must(role === 'cds','External supply is received at CDS.');
+    const batch=String(row.batch||'').trim(),manufacturedOn=String(row.manufacturedOn||'');
+    const manufacturer=String(row.manufacturer||'').trim(),supplier=String(row.supplier||'').trim(),company=String(row.company||'').trim();
+    const unitCost=Number(row.unitCost);
+    must(items[row.item]&&batch&&validDate(row.expiry)&&row.expiry>=today(),'Select a catalogue item and enter a batch with a valid future expiry.');
+    must(validDate(manufacturedOn)&&manufacturedOn<=today()&&manufacturedOn<=row.expiry,
+      'Enter a valid manufacturing date that is not in the future or after expiry.');
+    must(manufacturer&&supplier&&company,'Enter manufacturer, supplier, and company.');
+    must(Number.isFinite(unitCost)&&unitCost>=0,'Enter a valid non-negative supply cost per unit.');
+    const accepted=qty(row.qty,row.item);
+    addStock(state,{site:'cds',item:row.item,batch,expiry:row.expiry,qty:accepted,manufacturedOn,manufacturer,supplier,company,unitCost:fmt(unitCost)});
+    history(state,'CDS goods receipt','cds',role,batch+' · '+accepted+' '+items[row.item].unit+
+      ' · Mfg '+manufacturedOn+' · Exp '+row.expiry+' · '+manufacturer+' · '+supplier+' · '+company+' · ₹'+unitCost.toFixed(2)+'/unit');
+  }
+  function addItem(state,role,input) {
+    must(role==='cds','Only CDS can add catalogue items.');
+    const name=String(input.name||'').trim(),size=String(input.size||'').trim(),unit=String(input.unit||'').trim(),category=String(input.category||'Other medicines').trim();
+    must(name&&size&&unit,'Enter a medicine name, size, and counting unit.');
+    must(categories.includes(category),'Choose a valid product category.');
+    const perPack=String(input.perPack||'').trim()?Number(input.perPack):null;
+    must(perPack===null||(Number.isInteger(perPack)&&perPack>0),'Tablets per strip must be a positive whole number.');
+    must(unit.toLowerCase()!=='strips'||perPack!==null,'Enter tablets per strip when stock is counted as strips.');
+    const base=(name+'-'+size).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+    let id=base,n=2;while(items[id])id=base+'-'+n++;
+    items[id]={name:name+' · '+size,size,unit,whole:true,category,...(perPack?{perPack,packUnit:unit}:{})};
+    state.catalog={...(state.catalog||{}),[id]:items[id]};
+    Object.keys(state.floors).forEach(site=>state.floors[site][id]=0);
+    history(state,'Catalogue item added',roles[role].site,role,items[id].name);
+    return id;
+  }
+  function alerts(state,role) {
+    const alerts = [];
+    const home=roles[role].site;
+    for (const [site,byItem] of Object.entries(state.floors)) {
+      if (site!==home && facilities[site]?.parent!==home) continue;
+      for (const [item,minimum] of Object.entries(byItem)) {
+        const a = available(state,site,item);
+        const threshold = items[item].whole ? Math.ceil(minimum * 1.25) : fmt(minimum * 1.25);
+        if (a < threshold && state.stock.some(r=>r.site===site && r.item===item)) {
+          alerts.push({site,item,title:'Low stock',detail:a+' '+items[item].unit+' available · alert below '+threshold});
+        }
+      }
+    }
+    for (const row of state.stock) {
+      if ((row.site!==home&&facilities[row.site]?.parent!==home) || row.qty <= 0 || row.expiry > offset(30)) continue;
+      alerts.push({site:row.site,item:row.item,title:row.expiry < today() ? 'Expired' : 'Near expiry',
+        detail:row.batch+' · '+row.expiry});
+    }
+    return alerts;
+  }
+  return {today,timestamp,offset,facilities,officers,chain,roles,items,categories,roleLabel,label,inBranch,canSeeSite,
+    canCounter,isFacilitySupervisor,must,qty,fmt,positive,stockRow,usable,floor,available,transferable,
+    request,lineOf,transfer,outstanding,commitment,uncovered,canAct,canReview,canOfficer,canManageTransfer,
+    readyToReceive,requestStatus,init,createRequest,consolidationDemand,createConsolidatedOrder,decide,sources,allocate,createSupplyRequest,decideSupplyRequest,escalate,officerDecision,
+    dispatch,stage,receive,resolveLoss,dispense,supplierReceipt,addItem,alerts};
+})();
+if (typeof module !== 'undefined') module.exports = KDMC;
+
+</script>
+<script>
+(() => {
+  'use strict';
+  const K = KDMC, storeKey = 'kdmc-store-demo-v7';
+  const main = document.querySelector('#main'), nav = document.querySelector('#nav');
+  const roleSelect = document.querySelector('#role'), flash = document.querySelector('#flash');
+  const themeToggle=document.querySelector('#theme-toggle'),themeKey='kdmc-store-theme';
+  let theme;
+  try { theme=localStorage.getItem(themeKey); } catch { /* Continue with the default theme. */ }
+  if(!['light','dark'].includes(theme))theme=window.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light';
+  function setTheme(next,persist=true){
+    theme=next==='dark'?'dark':'light';
+    document.documentElement.dataset.theme=theme;
+    document.documentElement.style.colorScheme=theme;
+    const dark=theme==='dark';
+    themeToggle.setAttribute('aria-pressed',String(dark));
+    themeToggle.setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode');
+    themeToggle.title=dark?'Switch to light mode':'Switch to dark mode';
+    themeToggle.innerHTML='<span aria-hidden="true">'+(dark?'☀':'☾')+'</span><span>'+(dark?'Light mode':'Dark mode')+'</span>';
+    if(persist)try{localStorage.setItem(themeKey,theme);}catch{/* Theme still works for this page session. */}
+  }
+  themeToggle.addEventListener('click',()=>setTheme(theme==='dark'?'light':'dark'));
+  setTheme(theme,false);
+  const headings = {
+    home:['Overview','Today’s work and stock exceptions at a glance.'],
+    stock:['Stock and batches','On-hand quantities, reservations, and expiry dates.'],
+    requests:['My requests','Submit a request and view decisions for your facility.'],
+    receive:['Receive stock','Confirm what actually arrived at your facility.'],
+    dispense:['Dispense to patient','Record exactly what was handed out for free.'],
+    approvals:['Approvals and sourcing','Consolidate child requests, then approve and fulfil each request line.'],
+    transfers:['Transfers','Coordinate dispatch, intermediate stops, and short shipments.'],
+    intake:['CDS goods receipt','Add accepted external deliveries to central stock.'],
+    alerts:['Alerts','Review low stock and batch expiry within your scope.'],
+    history:['History','Stock activity recorded within your scope.']
+    ,supply:['Supply requests','Approve and dispatch requests for stock from this HWC.'],
+    orders:['Order / stock updates','Follow each requested quantity through shipment and receipt.'],
+    hierarchy:['Facility hierarchy','View your facility and the facilities below it.']
+  };
+  let state;
+  try { const saved = JSON.parse(localStorage.getItem(storeKey)); if(saved?.catalog)Object.assign(K.items,saved.catalog); state = saved?.version === 1 ? saved : K.init(); }
+  catch { state = K.init(); }
+  let role = 'a', tab = 'home', openRequest = null, flashTimer, stockSite = '', stockView = 'category';
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const own = () => K.roles[role].site;
+  const date = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(new Date(value));
+  const moment = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(value));
+  const quantity = (n,item) => '<span class="number">'+esc(K.fmt(n).toLocaleString('en-IN'))+'</span> '+esc(K.items[item].unit);
+  const money = value => '₹'+Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const button = (text,action,extra='',style='') => '<button type="button" class="button '+style+'" data-action="'+action+'" '+extra+'>'+esc(text)+'</button>';
+  const go = (text,page,style='') => button(text,'go','data-page="'+page+'"',style);
+  const badge = text => {
+    const tone = ['Approved','Received','Confirmed'].includes(text) ? 'good' : /Rejected|Expired|short/i.test(text) ? 'bad' : /Pending|waiting|stock|expiry|transit|Reserved/i.test(text) ? 'wait' : '';
+    return '<span class="badge '+tone+'">'+esc(text)+'</span>';
+  };
+  const section = (title,body) => '<section class="section"><h2>'+esc(title)+'</h2>'+body+'</section>';
+  const table = (headers,rows,empty='No records yet.') => rows.length ?
+    '<div class="table-wrap"><table><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+
+    '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>' :
+    '<p class="empty">'+esc(empty)+'</p>';
+  const reqKeys = (req,line) => 'data-request="'+req.id+'" data-line="'+line.id+'"';
+  const ownRequests = () => state.requests.filter(req=>req.site===own());
+  const ownReceipts = () => state.transfers.filter(t=>t.dest===own()&&K.readyToReceive(t));
+  const manageable = () => state.transfers.filter(t=>K.canManageTransfer(role,t));
+  const branchLines = () => state.requests.filter(req=>K.canSeeSite(role,req.site))
+    .flatMap(req=>req.lines.map(line=>({req,line})));
+  const officerRank = role => K.chain.indexOf(role);
+  const seesCurrentDesk = line => officerRank(role) >= line.case.step;
+  const caseLabel = line => line.case?.status==='Reviewing' && !seesCurrentDesk(line)
+    ? 'Escalated' : (line.case?.status || line.decision);
+  function inbox() {
+    return branchLines().filter(({req,line}) =>
+      (K.canReview(role,req,line,state)||K.canOfficer(role,line)||K.canAct(role,line,req)) && K.outstanding(line)>0);
+  }
+  function pages() {
+    if (K.roles[role].kind==='officer') return ['home','approvals','stock','hierarchy','alerts','history'];
+    const result=['home','stock','hierarchy'];
+    if (K.canCounter(role) || role==='kds' || role==='dds' || K.roles[role].kind==='reader') result.push('requests');
+    if (K.canCounter(role)) result.push('receive','dispense');
+    if (K.isFacilitySupervisor(role)) result.push('approvals','transfers');
+    if (K.facilities[own()]?.type==='HWC') result.push('supply','transfers');
+    result.push('orders');
+    if (role==='cds') result.push('intake');
+    return [...result,'alerts','history'];
+  }
+  function notify(text,error=false) {
+    flash.textContent=text;
+    flash.classList.toggle('error',error);
+    flash.hidden=false;
+    clearTimeout(flashTimer);
+    flashTimer=setTimeout(()=>flash.hidden=true,4800);
+  }
+  function transact(action,message) {
+    const draft=structuredClone(state);
+    try {
+      action(draft);
+      state=draft;
+      try {
+        const persisted=structuredClone(state);
+        persisted.dispersals=persisted.dispersals.map(record=>({...record,patient:{name:'Fictional demo patient',aadhaarLast4:'',phone:'',address:''}}));
+        localStorage.setItem(storeKey,JSON.stringify(persisted));
+      } catch { /* Local demo remains usable in memory. */ }
+      render();
+      notify(message);
+      return true;
+    } catch (error) { notify(error.message,true); return false; }
+  }
+  function render() {
+    if (!pages().includes(tab)) tab='home';
+    const person = K.roles[role];
+    const counters={approvals:inbox().length,receive:ownReceipts().length,alerts:K.alerts(state,role).length};
+    document.querySelector('#scope').textContent=person.kind==='officer'?'Officer workspace':person.kind==='supervisor'?'Store supervisor':'Facility workspace';
+    nav.innerHTML=pages().map(page=>'<button type="button" data-action="go" data-page="'+page+'" '+(tab===page?'aria-current="page"':'')+
+      '>'+esc(headings[page][0])+(counters[page]?'<span class="count">'+counters[page]+'</span>':'')+'</button>').join('');
+    main.innerHTML='<div class="page-head"><div><div class="eyebrow">'+esc(K.roleLabel(role))+'</div><h1>'+headings[tab][0]+'</h1><p class="muted">'+headings[tab][1]+'</p></div>'+
+      (tab==='home'?'<span class="badge">Sample data · local demo</span>':'')+'</div>'+screens[tab]();
+  }
+  const itemOptions = () => Object.entries(K.items).map(([key,it])=>'<option value="'+key+'">'+esc(it.name)+' · '+esc(it.category||'Other medicines')+' · '+esc(it.unit)+'</option>').join('');
+  const searchableSelect = (name,label,options,empty) => '<label>'+label+'<input class="search-pick" type="search" placeholder="Search items…" list="'+name+'-options" autocomplete="off" aria-label="'+label+'">'+
+    '<select name="'+name+'" required><option value="">'+empty+'</option>'+options+'</select></label>';
+  const rowForm = (kind) => {
+    const dispense = kind==='dispense';
+    const lots = state.stock.filter(row=>row.site===own() && K.usable(state,row)>0);
+    const options = dispense ? lots.map(row=>'<option value="'+esc(row.item+'|'+row.batch)+'">'+esc(K.items[row.item].name+' · '+row.batch+
+      ' · Exp '+date(row.expiry)+' · '+K.usable(state,row)+' '+K.items[row.item].unit)+'</option>').join('') : itemOptions();
+    return '<div class="form-line '+(dispense?'dispense-line':'')+'">'+(dispense?
+      searchableSelect('item','Item · batch · expiry',options,'Select a batch'):
+      searchableSelect('item','Item',options,'Select an item'))+
+      '<label>Quantity<input name="qty" type="number" min="0.0001" step="any" required></label>'+
+      button('Remove','remove-row','','quiet')+'</div>';
+  };
+  function homeScreen() {
+    const canApprove=pages().includes('approvals'), ownTurn=canApprove?inbox().length:ownReceipts().length;
+    const alerts = K.alerts(state,role);
+    const hero = '<section class="hero"><div><div class="eyebrow">KDMC facility network</div><h2>'+esc(K.roleLabel(role))+
+      (K.roles[role].kind==='counter' && role!=='xentry'?' counter':'')+'</h2><p>'+
+      (canApprove ? 'Review shortage requests and see stock across your assigned branch.' : 'Record incoming supplies and free issues at your facility.')+
+      '</p></div><div class="actions">'+(canApprove?go('Open approvals','approvals'):K.canCounter(role)?go('Dispense to patient','dispense'):go('View stock','stock'))+'</div></section>';
+    const work = section(canApprove?'Waiting on your desk':'Facility work',
+      '<div class="metric"><div><b>'+ownTurn+'</b><span>'+(canApprove?'Request lines to review':'Deliveries ready to receive')+'</span></div><div><b>'+
+      (canApprove?branchLines().length:ownRequests().length)+'</b><span>'+(canApprove?'Request lines in scope':'Requests from this facility')+
+      '</span></div></div><hr class="divider">'+(canApprove?go('Review requests','approvals'):go('View my requests','requests')));
+    const watch = section('Stock watch',alerts.length?alerts.slice(0,3).map(x=>'<div class="list-row"><strong>'+esc(K.items[x.item].name)+
+      '</strong><div class="small muted">'+esc(K.label(x.site)+' · '+x.title+' · '+x.detail)+'</div></div>').join('')+
+      '<div class="actions" style="margin-top:12px">'+go('View alerts','alerts')+'</div>':'<p class="empty">No active low-stock or expiry alerts.</p>');
+    return hero+'<div class="split">'+work+watch+'</div>';
+  }
+  function stockScreen() {
+    const sites=Object.keys(K.facilities).filter(site=>K.canSeeSite(role,site));
+    const siteValue=site=>state.stock.filter(r=>r.site===site&&Number.isFinite(Number(r.unitCost)))
+      .reduce((sum,r)=>sum+r.qty*Number(r.unitCost),0);
+    if(!stockSite||!sites.includes(stockSite)){
+      stockSite='';
+      return section('Stock value by facility','<p class="small muted">Choose a facility to inspect its stock. Values use recorded supply cost and are shown only for facilities in your access scope.</p><div class="facility-stock-grid">'+sites.map(site=>{
+        const batches=state.stock.filter(r=>r.site===site),products=new Set(batches.map(r=>r.item)).size;
+        return '<button type="button" class="facility-stock-card" data-action="stock-facility" data-site="'+esc(site)+'"><strong>'+esc(K.label(site))+'</strong><span class="muted small">Total stock value</span><b>'+esc(money(siteValue(site)))+'</b><span class="muted small">'+products+' products · '+batches.length+' batches</span></button>';
+      }).join('')+'</div>');
+    }
+    const facilityRows=state.stock.filter(r=>r.site===stockSite).sort((a,b)=>(K.items[a.item].category||'Other medicines').localeCompare(K.items[b.item].category||'Other medicines')||K.items[a.item].name.localeCompare(K.items[b.item].name)||a.expiry.localeCompare(b.expiry));
+    const headers=['Item / size','Batch','Expiry','On hand','Available','Stock value','More details'];
+    const rowData=r=>[esc(K.items[r.item].name),esc(r.batch),esc(date(r.expiry)),quantity(r.qty,r.item),quantity(K.usable(state,r),r.item),
+      Number.isFinite(Number(r.unitCost))?esc(money(r.qty*Number(r.unitCost))):'—',
+      '<details><summary>Batch details</summary><div class="small muted">Manufacturer: '+esc(r.manufacturer||'—')+' · Supplier: '+esc(r.supplier||'—')+' · Company: '+esc(r.company||'—')+
+      '<br>Manufactured: '+(r.manufacturedOn?esc(date(r.manufacturedOn)):'—')+' · Unit cost: '+(Number.isFinite(Number(r.unitCost))?esc(money(r.unitCost)):'—')+
+      ' · Protected minimum: '+(K.floor(state,r.site,r.item)===null?'—':quantity(K.floor(state,r.site,r.item),r.item))+'</div></details>'];
+    const allRows=()=>table(['Category',...headers],facilityRows.map(r=>[esc(K.items[r.item].category||'Other medicines'),...rowData(r)]),'No batches are recorded at this facility.');
+    const grouped=[...new Set(facilityRows.map(r=>K.items[r.item].category||'Other medicines'))].map(category=>
+      section(category,table(headers,facilityRows.filter(r=>(K.items[r.item].category||'Other medicines')===category).map(rowData),'No products in this category.'))).join('');
+    return section(K.label(stockSite)+' · '+money(siteValue(stockSite)),
+      '<div class="actions stock-actions"><button type="button" class="button quiet" data-action="stock-back">← Back to facilities</button><button type="button" class="button '+(stockView==='category'?'primary':'')+'" data-action="stock-view" data-view="category" aria-pressed="'+(stockView==='category')+'">By category</button><button type="button" class="button '+(stockView==='all'?'primary':'')+'" data-action="stock-view" data-view="all" aria-pressed="'+(stockView==='all')+'">All items</button></div><p class="small muted">Product size is part of the item name. Counts use each product’s stock unit; values use recorded supply cost.</p>'+ 
+      (stockView==='all'?allRows():(grouped||'<p class="empty">No batches are recorded at this facility.</p>')));
+  }
+  function hierarchyScreen() {
+    const makeNode=site=>{
+      const children=Object.keys(K.facilities).filter(child=>K.facilities[child].parent===site&&K.inBranch(own(),child));
+      return '<li><span class="tree-node"><strong>'+esc(K.label(site))+'</strong><span class="muted small">'+esc(K.facilities[site].type)+'</span></span>'+
+        (children.length?'<ul>'+children.map(makeNode).join('')+'</ul>':'')+'</li>';
+    };
+    return section('Your facility and children','<p class="small muted">This view starts at your assigned facility and only expands downward. It does not show parent facilities or sibling branches.</p>'+ 
+      '<ul class="facility-tree">'+makeNode(own())+'</ul>');
+  }
+  function requestsScreen() {
+    const writable=K.canCounter(role)||role==='kds'||role==='dds';
+    const childOptions=K.isFacilitySupervisor(role)?Object.keys(K.facilities).filter(id=>K.facilities[id].parent===own())
+      .map(id=>'<option value="'+id+'">'+esc(K.label(id))+'</option>').join(''):'';
+    const form=writable?section('New stock request','<form data-form="request">'+(childOptions?'<label>Request for<select name="destination"><option value="">This facility</option>'+childOptions+'</select></label>':'')+'<div class="form-table" id="request-rows">'+rowForm('request')+
+      '</div><label>Reason <textarea name="reason" maxlength="250" placeholder="Optional"></textarea></label><div class="actions" style="margin-top:12px">'+
+      button('Add item','add-row','data-kind="request"')+'<button class="button primary" type="submit">Submit request</button></div></form>'):'';
+    return form+section('Request history',table(['Request','Submitted','Requested items','Decision'],ownRequests().map(req=>[
+      esc(req.id)+(req.orderType==='consolidated'?' · Consolidated':'') ,esc(moment(req.time)),req.lines.map(l=>'<div>'+quantity(l.qty,l.item)+' · '+esc(K.items[l.item].name)+' '+badge(l.decision)+'</div>').join(''),
+      badge(K.requestStatus(req))
+    ]),'No requests submitted.'));
+  }
+  function receiveScreen() {
+    const pending=ownReceipts();
+    const forms=pending.map(t=>section(K.items[t.item].name,'<div class="row between"><p class="muted small">'+esc(t.req+' · From '+K.label(t.source)+' · Batch '+t.batch+
+      ' · Expiry '+date(t.expiry))+'</p>'+badge(t.received>0?'Partly received':'Ready to receive')+'</div><hr class="divider">'+
+      '<div class="metric"><div><b>'+quantity(t.qty,t.item)+'</b><span>Dispatched</span></div><div><b>'+quantity(t.received,t.item)+
+      '</b><span>Previously received</span></div><div><b>'+quantity(K.positive(t.qty-t.received-t.loss),t.item)+'</b><span>Still on this shipment</span></div></div>'+
+      '<form data-form="receive" data-transfer="'+t.id+'" style="margin-top:14px"><div class="fields"><label>Quantity accepted now<input name="qty" required type="number" step="any" min="0.0001" max="'+K.positive(t.qty-t.received-t.loss)+
+      '"></label><div><button class="button primary" type="submit">Confirm receipt</button></div></div></form>')).join('');
+    return (forms||section('Incoming stock','<p class="empty">No shipments are ready to receive at this facility.</p>'))+
+      section('Receipt history',table(['When (IST)','Reference','Recorded by'],state.history.filter(h=>h.site===own()&&h.kind==='Stock received').map(h=>
+        [esc(moment(h.time)),esc(h.detail),esc(h.staff)]),'No receipts recorded.'));
+  }
+  function dispenseScreen() {
+    return section('New free issue','<form data-form="dispense"><div class="fields"><label>Patient name<input name="patient" required maxlength="100" autocomplete="off"></label>'+
+      '<label>Aadhaar number <small>Demo field · use fictional data</small><input name="aadhaar" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" placeholder="12-digit number"></label>'+
+      '<label>Phone <small>Optional</small><input name="phone" type="tel" maxlength="30" autocomplete="off"></label>'+
+      '<label>Address <small>Optional</small><input name="address" maxlength="180" autocomplete="off"></label></div>'+
+      '<div class="form-table" id="dispense-rows">'+rowForm('dispense')+'</div><div class="actions">'+button('Add item or batch','add-row','data-kind="dispense"')+
+      '<button class="button primary" type="submit">Confirm free issue</button></div><p class="small muted" style="margin-top:11px">Use sample details only. The time of issue is recorded in IST.</p></form>')+
+      section('Dispensing history',table(['Time (IST)','Patient','Items issued'],state.dispersals.filter(d=>d.site===own()).map(d=>[
+        esc(moment(d.time)),esc(d.patient.name),d.rows.map(r=>'<div>'+esc(K.items[r.item].name)+' · '+quantity(r.qty,r.item)+' · '+esc(r.batch)+' · Exp '+esc(date(r.expiry))+'</div>').join('')
+      ]),'No free issues recorded.'));
+  }
+  function lineDetails(req,line) {
+    const keys=reqKeys(req,line);
+    const needs=K.canReview(role,req,line,state) && K.uncovered(state,line)>0;
+    const can=(needs||K.canAct(role,line,req)) && K.uncovered(state,line)>0;
+    const officer=K.canOfficer(role,line);
+    const sources=K.sources(state,role,req,line);
+    let controls='';
+    if (needs || officer) controls='<div class="actions">'+button('Approve',officer?'officer':'decision',keys+' data-decision="yes"','primary')+
+      button('Reject',officer?'officer':'decision',keys+' data-decision="no"','danger')+'</div>';
+    if (can&&!needs) {
+      if (sources.length) {
+        const options=sources.map(row=>{
+          const cap=Math.min(K.transferable(state,row),K.uncovered(state,line));
+          return '<option value="'+esc(row.site+'|'+row.batch)+'" data-cap="'+cap+'">'+esc(K.label(row.site)+' · '+row.batch+' · '+cap+' '+K.items[row.item].unit+' transferable')+'</option>';
+        }).join('');
+        controls='<form data-form="allocate" '+keys+'><div class="fields"><label>Stock source and batch<select name="source">'+options+
+          '</select></label><label>Quantity to reserve<input name="qty" type="number" min="0.0001" max="'+Math.min(K.transferable(state,sources[0]),K.uncovered(state,line))+
+          '" step="any" required></label><div><button class="button primary" type="submit">Reserve from source</button></div></div></form>'+
+          '<p class="rule" style="margin-top:12px">Transferable quantity excludes other reservations and protects an HWC’s minimum.</p>';
+      }
+      const childRows=state.stock.filter(row=>row.item===line.item&&row.site!==(req.destination||req.site)&&K.facilities[row.site]?.parent===own()&&
+        K.facilities[row.site]?.type==='HWC'&&K.transferable(state,row)>0);
+      if(childRows.length){
+        const opts=childRows.map(row=>'<option value="'+esc(row.site+'|'+row.batch)+'" data-cap="'+Math.min(K.transferable(state,row),K.uncovered(state,line))+'">'+
+          esc(K.label(row.site)+' · '+row.batch+' · up to '+Math.min(K.transferable(state,row),K.uncovered(state,line))+' '+K.items[row.item].unit)+'</option>').join('');
+        controls+='<form data-form="supply" '+keys+' style="margin-top:12px"><div class="fields"><label>Ask a child HWC to supply<select name="source">'+opts+
+          '</select></label><label>Quantity<input name="qty" type="number" min="1" step="1" max="'+Math.min(K.transferable(state,childRows[0]),K.uncovered(state,line))+'" required></label>'+ 
+          '<div><button class="button primary" type="submit">Send supply request</button></div></div><p class="small muted">The supplying HWC approves and dispatches to this UPHC/RPHC. The store receives it here, then dispatches it onward to the requesting HWC.</p></form>';
+      }
+      controls+='<div class="actions" style="margin-top:10px">'+button(line.queue==='cds'?'Refer to officer approval':'Forward remaining shortage','escalate',keys,'')+'</div>';
+      if (!sources.length && line.case?.status==='Approved · Awaiting stock') {
+        controls+='<p class="rule">Officer approval is complete. CDS can now create a direct shipment to the requester.</p>';
+      }
+    }
+    if (line.case?.status==='Reviewing' && seesCurrentDesk(line)) controls+='<p class="small muted" style="margin-top:9px">Current approval desk · '+esc(K.label(K.chain[line.case.step]))+'</p>';
+    const trail=line.trail.filter(event=>K.chain.findIndex(key=>K.label(key)===event.desk)<=officerRank(role));
+    if(trail.length)controls+='<details><summary class="small">Activity ('+trail.length+')</summary>'+trail.map(e=>
+      '<div class="small muted">'+esc(e.action)+' · '+esc(e.desk)+' · '+quantity(e.quantity,line.item)+'</div>').join('')+'</details>';
+    return [esc(K.items[line.item].name),quantity(line.qty,line.item),quantity(line.received,line.item),
+      quantity(K.commitment(state,line),line.item),quantity(K.uncovered(state,line),line.item),badge(caseLabel(line)),controls||'<span class="muted">No action</span>'];
+  }
+  function approvalsScreen() {
+    const available=state.requests.filter(req=>K.canSeeSite(role,req.site));
+    const active=available.find(req=>req.id===openRequest);
+    if(active){
+      const detail=section('Order '+active.id,'<div class="stack"><p class="muted small"><strong>Placed:</strong> '+esc(moment(active.time))+'</p>'+ 
+        '<p class="muted small"><strong>Requested by:</strong> '+esc(active.requestedBy||K.label(active.site))+' · Deliver to '+esc(K.label(active.destination||active.site))+'</p></div>'+table(
+      ['Item','Requested','Received','Reserved / in transit','Remaining','Decision','Approval and sourcing'],active.lines.map(line=>lineDetails(active,line)),'This order has no item lines.'));
+      return detail+'<div class="actions" style="margin-bottom:16px">'+button('Back to orders','close-order','','quiet')+'</div>';
+    }
+    const demand=K.consolidationDemand(state,role);
+    const upstreamOrders=state.requests.filter(req=>req.site===own()&&req.orderType==='consolidated');
+    const upstreamRegister=upstreamOrders.length?section('My consolidated upstream orders',table(['Order ID','Placed (IST)','Items and accepted quantities','Approval',''],upstreamOrders.map(req=>[
+      esc(req.id),esc(moment(req.time)),req.lines.map(l=>esc(K.items[l.item].name)+' · ordered '+quantity(l.qty,l.item)+' · received '+quantity(l.received,l.item)).join('<br>'),badge(K.requestStatus(req)),
+      button('Open upstream order','open-order','data-open-request="'+req.id+'"','quiet')
+    ]),'No consolidated upstream orders yet.')):'';
+    const consolidate=demand.length?section('Create a consolidated upstream order',
+      '<p class="small muted">These totals combine unbatched requests from facilities directly below you. Adjust quantities, remove a line by setting it to zero, or add a catalogue medicine to this order. The shipment is received into '+esc(K.label(own()))+' before you allocate stock to child requests.</p>'+ 
+      '<form data-form="consolidate"><div class="table-wrap"><table><thead><tr><th>Item</th><th>Pending below</th><th>Order quantity ('+esc('item unit')+')</th><th>Included requests</th></tr></thead><tbody>'+demand.map(row=>
+        '<tr class="consolidation-line" data-item="'+esc(row.item)+'"><td>'+esc(K.items[row.item].name)+'</td><td>'+quantity(row.qty,row.item)+'</td><td><input aria-label="Order quantity · '+esc(K.items[row.item].name)+'" name="qty" type="number" min="0" step="any" value="'+row.qty+'"></td><td><details><summary>'+row.sourceLines.length+' included requests</summary>'+row.sourceLines.map(source=>'<div class="small muted">'+esc(source.requestId)+' · '+esc(source.requestedBy)+' · '+quantity(source.qty,row.item)+'</div>').join('')+'</details></td></tr>').join('')+
+      '</tbody></table></div><div id="consolidate-rows" class="form-table"></div><div class="actions" style="margin-top:12px">'+button('Add medicine','add-row','data-kind="consolidate"')+'<button class="button primary" type="submit">Create upstream order</button></div></form>'):'';
+    const rows=available.filter(req=>req.site!==own()).map(req=>[
+      esc(req.id),esc(req.requestedBy||K.label(req.site)),esc(moment(req.time)),
+      button('Open order','open-order','data-open-request="'+req.id+'"','quiet')
+    ]);
+    return upstreamRegister+consolidate+section('Child orders awaiting your review or action',table(['Order ID','Requested by','Placed (IST)',''],rows,'No visible child requests at this desk.'));
+  }
+  function transfersScreen() {
+    const transfers=manageable();
+    return section('Transfer register',table(['Transfer','Item and batch','Route','Quantity','State','Action'],transfers.map(t=>{
+      const attr='data-transfer="'+t.id+'"';
+      let action='';
+      if (t.status==='Reserved'||t.status==='Staged') action=button(t.status==='Staged'?'Dispatch next leg':'Confirm dispatch','dispatch',attr,'primary');
+      if (t.status==='In transit'&&!K.readyToReceive(t)) action=button('Receive at '+K.label(t.path[t.leg+1]),'stage',attr);
+      if (K.readyToReceive(t)) action=t.received>0?button('Resolve as short','loss',attr):'<span class="muted small">Receiving facility acts next</span>';
+      return [esc(t.id),esc(K.items[t.item].name)+'<br><small>'+esc(t.batch)+'</small>',esc(t.path.map(K.label).join(' → ')),
+        quantity(t.qty,t.item),badge(t.status),action];
+    }),'No transfers in this branch.'));
+  }
+  function ordersScreen() {
+    const rows=state.transfers.filter(t=>K.canSeeSite(role,t.source)||K.canSeeSite(role,t.dest));
+    return section('Order and stock update register',table(['Order / transfer','Item','Batch / expiry','Source → destination','Sent','Received','Status'],rows.map(t=>[
+      esc(t.req+' / '+t.id),esc(K.items[t.item].name),esc(t.batch+' · '+date(t.expiry)),esc(K.label(t.source)+' → '+K.label(t.dest)),
+      quantity(t.qty,t.item),quantity(t.received,t.item),badge(t.status)
+    ]),'No shipment updates are available to this role.'));
+  }
+  function supplyScreen() {
+    const pending=(state.supplyRequests||[]).filter(s=>s.source===own());
+    return section('Requests to this HWC',table(['Supply request','Original request','Destination','Item / batch','Quantity','Status','Decision'],pending.map(s=>[
+      esc(s.id),esc(s.req),esc(K.label(s.dest)),esc(K.items[s.item].name+' · '+s.batch),quantity(s.qty,s.item),badge(s.status),
+      s.status==='Pending'?button('Approve','supply-decision','data-supply="'+s.id+'" data-decision="yes"','primary')+' '+button('Reject','supply-decision','data-supply="'+s.id+'" data-decision="no"','danger'):
+        s.transfer?'Open Transfers to dispatch':'—'
+    ]),'No supply requests are waiting at this HWC.'));
+  }
+  function intakeScreen() {
+    return section('Add medicine to CDS catalogue','<p class="small muted">Only CDS can create catalogue products. Enter the product size, category, and unit used for stock counts.</p><form data-form="add-item" class="fields" style="margin-top:12px">'+
+      '<label>Medicine / product name<input name="name" required maxlength="80"></label><label>Product size<input name="size" required maxlength="40" placeholder="e.g. 20 mL, 500 mg, 50 tablets/strip"></label>'+ 
+      '<label>Category<select name="category" required>'+K.categories.map(category=>'<option value="'+esc(category)+'">'+esc(category)+'</option>').join('')+'</select></label><label>Count unit<input name="unit" required maxlength="24" placeholder="e.g. units, strips, vials"></label><label>Tablets per strip <small>Optional</small><input name="perPack" type="number" step="1" min="1" placeholder="e.g. 50"></label>'+ 
+      '<div><button class="button primary" type="submit">Add medicine</button></div></form>')+
+      section('CDS batch goods receipt','<p class="small muted">Capture the received batch and supplier details. There is no selling price; this records supply cost only.</p><form data-form="intake"><div class="fields">'+
+      searchableSelect('item','Catalogue medicine',itemOptions(),'Select medicine')+
+      '<label>Batch number<input name="batch" required maxlength="40"></label><label>Manufacturer<input name="manufacturer" required maxlength="100"></label>'+ 
+      '<label>Supplier<input name="supplier" required maxlength="100"></label><label>Company<input name="company" required maxlength="100"></label>'+ 
+      '<label>Manufacturing date<input name="manufacturedOn" type="date" max="'+K.today()+'" required></label><label>Expiry date<input name="expiry" type="date" min="'+K.today()+'" required></label>'+ 
+      '<label>Accepted quantity<input type="number" name="qty" step="any" min="0.0001" required></label><label>Supply cost per unit (₹)<input type="number" name="unitCost" step="0.01" min="0" required></label></div>'+ 
+      '<div class="actions" style="margin-top:12px"><button type="submit" class="button primary">Post goods receipt</button></div></form>')+
+      section('Goods receipt history',table(['When (IST)','Batch and receipt details'],state.history.filter(h=>h.kind==='CDS goods receipt').map(h=>[esc(moment(h.time)),esc(h.detail)]),'No external receipts recorded.'));
+  }
+  function alertsScreen() {
+    const active=K.alerts(state,role);
+    const delivery=['supervisor','reader'].includes(K.roles[role].kind);
+    return section('Current stock alerts',table(['Alert','Facility','Item','Details','Notification'],active.map(x=>[
+      badge(x.title),esc(K.label(x.site)),esc(K.items[x.item].name),esc(x.detail),(delivery?'Dashboard · Email preview':'Dashboard')
+    ]),'No active alerts in your scope.')+(delivery?'<p class="small muted" style="margin-top:12px">Email is previewed in this demo. Messages are not sent.</p>':''));
+  }
+  function historyScreen() {
+    const rows=state.history.filter(h=>K.canSeeSite(role,h.site)&&
+      (K.roles[role].kind==='supervisor'||K.roles[role].kind==='officer'||['Request submitted','Stock received','Free issue confirmed'].includes(h.kind))&&
+      (!Object.values(K.officers).includes(h.staff)||K.chain.findIndex(key=>K.label(key)===h.staff)<=officerRank(role)));
+    return section('Activity history',table(['When (IST)','Facility','Action','Reference','Recorded by'],rows.map(h=>[
+      esc(moment(h.time)),esc(K.label(h.site)),esc(h.kind),esc(h.detail),esc(h.staff)
+    ]),'No activity recorded for this role.'));
+  }
+  const screens={home:homeScreen,stock:stockScreen,hierarchy:hierarchyScreen,requests:requestsScreen,receive:receiveScreen,dispense:dispenseScreen,
+    approvals:approvalsScreen,transfers:transfersScreen,supply:supplyScreen,orders:ordersScreen,intake:intakeScreen,alerts:alertsScreen,history:historyScreen};
+
+  const optionsFor = (ids) => ids.map(id=>'<option value="'+id+'">'+esc(K.roleLabel(id))+'</option>').join('');
+  roleSelect.innerHTML='<optgroup label="HWC counters">'+optionsFor(['a','b','c','d','e','f','aread'])+
+    '</optgroup><optgroup label="Health centres">'+optionsFor(['x','xentry','y','kr','dz','dr'])+
+    '</optgroup><optgroup label="Distribution">'+optionsFor(['kds','dds','cds'])+
+    '</optgroup><optgroup label="Officer approvals">'+optionsFor(Object.keys(K.officers))+'</optgroup>';
+  roleSelect.value=role;
+  roleSelect.addEventListener('change',()=>{role=roleSelect.value;openRequest=null;stockSite='';tab='home';render();});
+  document.addEventListener('click',event=>{
+    const trigger=event.target.closest('[data-action]');
+    if(!trigger)return;
+    const {action,page,request,line,transfer,decision,kind}=trigger.dataset;
+    if(action==='go'){tab=page;render();main.querySelector('h1')?.focus();return;}
+    if(action==='stock-facility'){stockSite=trigger.dataset.site;stockView='category';render();return;}
+    if(action==='stock-back'){stockSite='';render();return;}
+    if(action==='stock-view'){stockView=trigger.dataset.view==='all'?'all':'category';render();return;}
+    if(action==='add-row'){
+      const context=document.querySelector('#'+kind+'-rows');
+      context.insertAdjacentHTML('beforeend',rowForm(kind));
+      context.lastElementChild.querySelector('select').focus();
+      return;
+    }
+    if(action==='remove-row'){
+      const row=trigger.closest('.form-line');
+      if(row.parentElement.children.length>1)row.remove();
+      else notify('Keep one item line.',true);
+      return;
+    }
+    if(action==='open-order'){openRequest=trigger.dataset.openRequest;render();return;}
+    if(action==='close-order'){openRequest=null;render();return;}
+    if(action==='supply-decision'){
+      transact(draft=>K.decideSupplyRequest(draft,role,draft.supplyRequests.find(s=>s.id===trigger.dataset.supply),decision==='yes'),
+        decision==='yes'?'Supply approved. Dispatch it from Transfers.':'Supply request rejected.');return;
+    }
+    if(['dispatch','stage','loss'].includes(action)){
+      if(action==='loss'&&!window.confirm('Close the unreceived part of this shipment as short? The request will still show the quantity due.'))return;
+      const fn={dispatch:'dispatch',stage:'stage',loss:'resolveLoss'}[action];
+      transact(draft=>K[fn](draft,role,K.transfer(draft,transfer)),{dispatch:'Dispatch confirmed.',stage:'Intermediate receipt recorded.',loss:'Short shipment recorded.'}[action]);
+      return;
+    }
+    if(['decision','officer','escalate'].includes(action)){
+      transact(draft=>{
+        const req=K.request(draft,request);
+        const target=K.lineOf(req,line);
+        if(action==='officer')K.officerDecision(draft,role,req,target,decision==='yes');
+        if(action==='decision')K.decide(draft,role,req,target,decision==='yes');
+        if(action==='escalate')K.escalate(draft,role,req,target);
+      },action==='escalate'?'Shortage forwarded.':'Decision recorded.');
+    }
+  });
+  document.addEventListener('change',event=>{
+    const elem=event.target;
+    if(elem.id==='stock-site'){stockSite=elem.value;render();return;}
+    if(elem.name==='source'&&elem.form?.dataset.form==='allocate'){
+      elem.form.elements.qty.max=elem.selectedOptions[0].dataset.cap;
+    }
+    if(elem.name==='source'&&elem.form?.dataset.form==='supply')elem.form.elements.qty.max=elem.selectedOptions[0].dataset.cap;
+  });
+  main.addEventListener('submit',event=>{
+    event.preventDefault();
+    const form=event.target;
+    const data=new FormData(form);
+    const val=key=>String(data.get(key)||'');
+    const kind=form.dataset.form;
+    if(kind==='request'||kind==='dispense'){
+      const rows=[...form.querySelectorAll('.form-line')].map(row=>{
+        const [item,batch]=row.querySelector('select').value.split('|');
+        return {item,batch,qty:row.querySelector('input[name="qty"]').value};
+      });
+      if(kind==='request')transact(draft=>K.createRequest(draft,role,rows,val('reason'),val('destination')||own()),'Stock request submitted.');
+      else transact(draft=>K.dispense(draft,role,{name:val('patient').trim(),aadhaar:val('aadhaar'),phone:val('phone'),address:val('address')},rows),'Free issue posted to the stock register.');
+    }
+    if(kind==='consolidate')transact(draft=>{
+      const entries=[...form.querySelectorAll('.consolidation-line')].map(row=>({item:row.dataset.item,qty:row.querySelector('input[name="qty"]').value}))
+        .concat([...form.querySelectorAll('#consolidate-rows .form-line')].map(row=>({item:row.querySelector('select[name="item"]').value,qty:row.querySelector('input[name="qty"]').value})));
+      const totals=new Map();for(const row of entries)if(row.item&&Number(row.qty)>0)totals.set(row.item,(totals.get(row.item)||0)+Number(row.qty));
+      K.createConsolidatedOrder(draft,role,[...totals].map(([item,qty])=>({item,qty})));
+    },'Consolidated upstream order created. It will be delivered to your store.');
+    if(kind==='allocate')transact(draft=>{
+      const req=K.request(draft,form.dataset.request), line=K.lineOf(req,form.dataset.line);
+      const [site,batch]=val('source').split('|');
+      K.allocate(draft,role,req,line,K.stockRow(draft,site,line.item,batch),val('qty'));
+    },'Stock reserved. Open Transfers to dispatch it.');
+    if(kind==='supply')transact(draft=>{
+      const req=K.request(draft,form.dataset.request),line=K.lineOf(req,form.dataset.line),[site,batch]=val('source').split('|');
+      K.createSupplyRequest(draft,role,req,line,K.stockRow(draft,site,line.item,batch),val('qty'));
+    },'Supply request sent to the selected HWC.');
+    if(kind==='receive')transact(draft=>K.receive(draft,role,K.transfer(draft,form.dataset.transfer),val('qty')),'Receipt posted to your inventory.');
+    if(kind==='intake')transact(draft=>K.supplierReceipt(draft,role,{item:val('item'),batch:val('batch'),manufacturer:val('manufacturer'),supplier:val('supplier'),company:val('company'),manufacturedOn:val('manufacturedOn'),expiry:val('expiry'),qty:val('qty'),unitCost:val('unitCost')}),'CDS stock updated with batch and supply-cost details.');
+    if(kind==='add-item')transact(draft=>K.addItem(draft,role,{name:val('name'),size:val('size'),unit:val('unit'),category:val('category'),perPack:val('perPack')}),'Medicine added to CDS catalogue.');
+  });
+  main.addEventListener('input',event=>{
+    const input=event.target.closest('.search-pick');
+    if(!input)return;
+    const select=input.parentElement.querySelector('select');
+    const needle=input.value.trim().toLocaleLowerCase();
+    for(const option of select.options){
+      if(!option.value){option.hidden=false;continue;}
+      option.hidden=!!needle&&!option.textContent.toLocaleLowerCase().includes(needle);
+    }
+    if(needle){
+      const match=[...select.options].find(option=>option.value&&option.textContent.toLocaleLowerCase().includes(needle));
+      if(match)select.value=match.value;
+    }
+  });
+  render();
+})();
+
+</script>
+</html>
