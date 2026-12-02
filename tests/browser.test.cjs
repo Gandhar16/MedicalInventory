@@ -264,6 +264,11 @@ describe('browser workflows',()=>{
     const directory=await page.evaluate(()=>localStorage.getItem('kdmc-demo-patients-v1'));
     assert.equal(stored.includes('123456789012'),false);assert.equal(directory.includes('123456789012'),false);
     assert.equal(directory.includes('Fictional Patient 7831'),true);assert.equal(directory.includes('5550109'),true);assert.equal(directory.includes('123 Demo Street'),true);
+    assert.equal(directory.includes('"aadhaarLast3":"012"'),true);
+    await nav(page,'Patient directory');
+    const directoryText=await page.locator('#main').innerText();
+    assert.match(directoryText,/Fictional Patient 7831[\s\S]*XXX[\s\S]*XXX[\s\S]*XXXXXXXXX012/);
+    assert.doesNotMatch(directoryText,/5550109|123 Demo Street|123456789012/);
     assert.equal(stored.includes('Fictional Patient 7831'),false);
     await nav(page,'Dispensing history');assert.match(await page.locator('#main').innerText(),/Fictional Patient 7831/);
     await page.reload();await nav(page,'Dispensing history');assert.match(await page.locator('#main').innerText(),/Fictional Patient 7831/);
@@ -273,11 +278,17 @@ describe('browser workflows',()=>{
   it('shares searchable patient profiles between demo facilities and permits all roles to view the directory',async()=>withPage(async(page,errors)=>{
     await nav(page,'Patient directory');
     await page.getByLabel('Patient name').fill('Fictional Returning Patient');
+    await page.getByLabel('Aadhaar number').fill('321098765432');
     await page.getByLabel('Phone').fill('5550198');await page.getByLabel('Address').fill('42 Demo Lane');
     await page.getByRole('button',{name:'Save patient'}).click();
     await page.getByText('Fictional Returning Patient',{exact:true}).waitFor();
+    const storedDirectory=await page.evaluate(()=>localStorage.getItem('kdmc-demo-patients-v1'));
+    assert.equal(storedDirectory.includes('321098765432'),false);assert.equal(storedDirectory.includes('"aadhaarLast3":"432"'),true);
+    assert.match(await page.locator('#main').innerText(),/Fictional Returning Patient[\s\S]*XXX[\s\S]*XXX[\s\S]*XXXXXXXXX432/);
     await role(page,'aread');await nav(page,'Patient directory');
-    assert.match(await page.locator('#main').innerText(),/Fictional Returning Patient[\s\S]*5550198[\s\S]*42 Demo Lane/);
+    const readOnlyDirectory=await page.locator('#main').innerText();
+    assert.match(readOnlyDirectory,/Fictional Returning Patient[\s\S]*XXX[\s\S]*XXX[\s\S]*XXXXXXXXX432/);
+    assert.doesNotMatch(readOnlyDirectory,/5550198|42 Demo Lane|321098765432/);
     assert.equal(await page.getByRole('button',{name:'Save patient'}).count(),0);
     await role(page,'com');await nav(page,'Patient directory');assert.match(await page.locator('#main').innerText(),/Fictional Returning Patient/);
     await role(page,'b');await nav(page,'Dispense to patient');
@@ -285,8 +296,10 @@ describe('browser workflows',()=>{
     const suggestion=await page.locator('#patient-options option').getAttribute('value');
     await search.fill(suggestion);await search.dispatchEvent('change');
     assert.equal(await page.getByLabel('Patient name').inputValue(),'Fictional Returning Patient');
-    assert.equal(await page.getByLabel('Phone').inputValue(),'5550198');
-    assert.equal(await page.getByLabel('Address').inputValue(),'42 Demo Lane');
+    assert.equal(await page.getByLabel('Phone').inputValue(),'XXX');
+    assert.equal(await page.getByLabel('Address').inputValue(),'XXX');
+    assert.equal(await page.locator('form[data-form="dispense"] input[name="phone"]').inputValue(),'5550198');
+    assert.equal(await page.locator('form[data-form="dispense"] input[name="address"]').inputValue(),'42 Demo Lane');
     assert.equal(await page.getByLabel('Aadhaar number').inputValue(),'');
     const anotherBrowser=await page.context().browser().newPage();
     await anotherBrowser.goto(demoUrl);await role(anotherBrowser,'aread');await nav(anotherBrowser,'Patient directory');

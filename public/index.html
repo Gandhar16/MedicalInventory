@@ -92,7 +92,7 @@ html[data-theme="dark"] button:focus-visible,html[data-theme="dark"] input:focus
   <div class="brand"><div class="mark" aria-hidden="true">+</div><div><strong>KDMC Store Management</strong><small>Government pharmacy inventory</small></div></div>
   <div class="header-tools"><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false"><span aria-hidden="true">☾</span><span>Dark mode</span></button><label class="role-switch" for="role"><span>Demo role</span><select id="role"></select></label></div>
 </header>
-<div class="demo-notice" role="note"><strong>Public demo only.</strong> Sample data and patient profiles stay in this browser; roles are simulated, not authenticated. Use fictional patient details. Full Aadhaar numbers are never saved. This is not a live KDMC service.</div>
+<div class="demo-notice" role="note"><strong>Public demo only.</strong> Sample data and patient profiles stay in this browser; roles are simulated, not authenticated. Use fictional patient details. Full Aadhaar numbers are never saved; only the last three digits are retained. Patient-profile encryption is planned for Phase 2 and is not implemented here. This is not a live KDMC service.</div>
 <div id="layout">
   <aside><div class="side-title" id="scope"></div><nav aria-label="Store workspace" id="nav"></nav></aside>
   <main id="main" aria-label="Workspace"></main>
@@ -615,14 +615,16 @@ if (typeof module !== 'undefined') module.exports = KDMC;
   const moment = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(value));
   const quantity = (n,item) => '<span class="number">'+esc(K.fmt(n).toLocaleString('en-IN'))+'</span> '+esc(K.items[item].unit);
   const money = value => '₹'+Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-  const shortPhone=value=>value?('•••• '+String(value).replace(/\D/g,'').slice(-4)):'';
-  const patientDisplay=patient=>patient.name+' · '+(shortPhone(patient.phone)||'No phone')+' · '+patient.id;
+  const patientDisplay=patient=>patient.name;
+  const maskedAadhaar=patient=>patient.aadhaarLast3?'XXXXXXXXX'+patient.aadhaarLast3:'XXX';
   function savePatientProfile(input){
     const profile={id:input.id||'PAT-'+crypto.randomUUID().slice(0,8).toUpperCase(),name:String(input.name||'').trim(),
       phone:String(input.phone||'').trim(),address:String(input.address||'').trim(),updatedAt:new Date().toISOString()};
+    const aadhaar=String(input.aadhaar||'').replace(/\D/g,'');
+    if(aadhaar){if(!/^\d{12}$/.test(aadhaar))throw new Error('Enter a 12-digit Aadhaar number or leave it blank.');profile.aadhaarLast3=aadhaar.slice(-3);}
     if(!profile.name)throw new Error('Enter the patient name.');
     const existing=patients.findIndex(p=>p.id===profile.id);
-    if(existing>=0)patients[existing]={...patients[existing],...profile};else patients.unshift({...profile,createdAt:profile.updatedAt});
+    if(existing>=0)patients[existing]={...patients[existing],...profile,aadhaarLast3:profile.aadhaarLast3||patients[existing].aadhaarLast3};else patients.unshift({...profile,createdAt:profile.updatedAt});
     localStorage.setItem(patientStoreKey,JSON.stringify(patients));
     return profile;
   }
@@ -870,19 +872,20 @@ if (typeof module !== 'undefined') module.exports = KDMC;
     return section('New free issue','<form data-form="dispense"><input type="hidden" name="patientId" value="'+esc(selected?.id||'')+'"><div class="fields"><label>Find returning patient<input name="patientSearch" type="search" list="patient-options" placeholder="Start typing a patient name…" autocomplete="off"><datalist id="patient-options">'+patients.map(patient=>'<option value="'+esc(patientDisplay(patient))+'"></option>').join('')+'</datalist></label>'+button('Clear / new patient','clear-patient','','quiet')+
       '<label>Patient name<input name="patient" required maxlength="100" autocomplete="off" value="'+esc(selected?.name||'')+'"></label>'+
       '<label>Aadhaar number <small>Demo field · use fictional data</small><input name="aadhaar" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" placeholder="12-digit number"></label>'+
-      '<label>Phone <small>Optional</small><input name="phone" type="tel" maxlength="30" autocomplete="off" value="'+esc(selected?.phone||'')+'"></label>'+
-      '<label>Address <small>Optional</small><input name="address" maxlength="180" autocomplete="off" value="'+esc(selected?.address||'')+'"></label></div>'+
+      '<input type="hidden" name="phone" value="'+esc(selected?.phone||'')+'"><input type="hidden" name="address" value="'+esc(selected?.address||'')+'">'+
+      '<label>Phone <small>Optional</small><input name="phoneDisplay" type="text" maxlength="30" autocomplete="off" value="'+esc(selected?'XXX':'')+'" '+(selected?'readonly':'')+'></label>'+
+      '<label>Address <small>Optional</small><input name="addressDisplay" maxlength="180" autocomplete="off" value="'+esc(selected?'XXX':'')+'" '+(selected?'readonly':'')+'></label></div>'+
       '<div class="form-table" id="dispense-rows">'+rowForm('dispense')+'</div><div class="actions">'+button('Add item or batch','add-row','data-kind="dispense"')+
-      '<button class="button primary" type="submit">Confirm free issue</button></div><p class="small muted" style="margin-top:11px">Use fictional details only. Saved patient profiles are shared only within this browser demo and are never shared between devices. Full Aadhaar numbers are not saved. The issue time is recorded in IST.</p></form>')+
+      '<button class="button primary" type="submit">Confirm free issue</button></div><p class="small muted" style="margin-top:11px">Use fictional details only. Saved patient profiles are shared only within this browser demo and are never shared between devices. Full Aadhaar numbers are never saved; only the last three digits are retained. Patient profile encryption is planned for Phase 2 and is not implemented in this browser demo. The issue time is recorded in IST.</p></form>')+
       '<p class="small muted">Need to add a patient before dispensing? <button type="button" class="text-button" data-action="go" data-page="patients">Open the patient directory</button></p>';
   }
   function patientsScreen(){
-    const register=K.canCounter(role)?section('Register a patient','<form data-form="patient" class="fields"><label>Patient name<input name="name" required maxlength="100" autocomplete="off"></label><label>Phone <small>Optional</small><input name="phone" type="tel" maxlength="30" autocomplete="off"></label><label>Address <small>Optional</small><input name="address" maxlength="180" autocomplete="off"></label><div><button class="button primary" type="submit">Save patient</button></div></form>'):'';
-    const rows=patients.map(patient=>[esc(patient.name),esc(patient.phone||'—'),esc(patient.address||'—'),esc(moment(patient.updatedAt)),
+    const register=K.canCounter(role)?section('Register a patient','<form data-form="patient" class="fields"><label>Patient name<input name="name" required maxlength="100" autocomplete="off"></label><label>Aadhaar number <small>Optional · last three digits only are retained</small><input name="aadhaar" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" autocomplete="off"></label><label>Phone <small>Optional</small><input name="phone" type="tel" maxlength="30" autocomplete="off"></label><label>Address <small>Optional</small><input name="address" maxlength="180" autocomplete="off"></label><div><button class="button primary" type="submit">Save patient</button></div></form>'):'';
+    const rows=patients.map(patient=>[esc(patient.name), 'XXX','XXX',esc(maskedAadhaar(patient)),esc(moment(patient.updatedAt)),
       pages().includes('dispense')?button('Use at counter','use-patient','data-patient="'+esc(patient.id)+'"','quiet'):'<span class="muted">Profile available</span>']);
     return register+section('Shared patient directory',
-      '<p class="small muted">Search profiles across the demo’s simulated facilities. This directory is saved in this browser only. Do not enter real patient data. Production access must be authenticated and audited.</p>'+
-      table(['Patient','Phone','Address','Last updated',''],rows,'No patients registered yet.',{searchLabel:'Search patients by name, phone or address'}));
+      '<p class="small muted">Names are shown to help find profiles. Phone and address are masked as XXX; Aadhaar is masked except for its last three digits. This directory is saved in this browser only. Do not enter real patient data. Phase 2: encrypt patient profile data at rest and use authenticated, audited access.</p>'+
+      table(['Patient','Phone','Address','Aadhaar','Last updated',''],rows,'No patients registered yet.',{searchLabel:'Search patients by name'}));
   }
   function dispensingHistoryScreen(){
     const records=state.dispersals.filter(d=>d.site===own());
@@ -1036,7 +1039,7 @@ if (typeof module !== 'undefined') module.exports = KDMC;
     if(action==='use-patient'){selectedPatientId=trigger.dataset.patient;tab='dispense';render();return;}
     if(action==='clear-patient'){
       selectedPatientId='';const form=main.querySelector('form[data-form="dispense"]');
-      if(form){form.elements.patientId.value='';form.elements.patientSearch.value='';form.elements.patient.value='';form.elements.aadhaar.value='';form.elements.phone.value='';form.elements.address.value='';form.elements.patient.focus();}
+      if(form){form.elements.patientId.value='';form.elements.patientSearch.value='';form.elements.patient.value='';form.elements.aadhaar.value='';form.elements.phone.value='';form.elements.address.value='';form.elements.phoneDisplay.value='';form.elements.addressDisplay.value='';form.elements.phoneDisplay.readOnly=false;form.elements.addressDisplay.readOnly=false;form.elements.patient.focus();}
       return;
     }
     if(action==='add-row'){
@@ -1080,9 +1083,11 @@ if (typeof module !== 'undefined') module.exports = KDMC;
     if(elem.matches('[data-facility-type]')){applyFacilityFilters();return;}
     if(elem.matches('[data-insights-period]')){insightsDays=elem.value;render();return;}
     if(elem.name==='patientSearch'){
-      const person=patients.find(patient=>patientDisplay(patient)===elem.value),form=elem.form;
+      const matches=patients.filter(patient=>patientDisplay(patient)===elem.value),person=matches.length===1?matches[0]:null,form=elem.form;
+      if(matches.length>1){selectedPatientId='';form.elements.patientId.value='';notify('More than one patient has this name. Use the patient directory to select the correct profile.',true);return;}
       selectedPatientId=person?.id||'';form.elements.patientId.value=person?.id||'';
-      if(person){form.elements.patient.value=person.name;form.elements.phone.value=person.phone;form.elements.address.value=person.address;form.elements.aadhaar.value='';}
+      if(person){form.elements.patient.value=person.name;form.elements.phone.value=person.phone;form.elements.address.value=person.address;form.elements.phoneDisplay.value='XXX';form.elements.addressDisplay.value='XXX';form.elements.phoneDisplay.readOnly=true;form.elements.addressDisplay.readOnly=true;form.elements.aadhaar.value='';}
+      else{form.elements.phone.value='';form.elements.address.value='';form.elements.phoneDisplay.value='';form.elements.addressDisplay.value='';form.elements.phoneDisplay.readOnly=false;form.elements.addressDisplay.readOnly=false;}
       return;
     }
     if(elem.name==='source'&&elem.form?.dataset.form==='allocate'){
@@ -1097,7 +1102,7 @@ if (typeof module !== 'undefined') module.exports = KDMC;
     const val=key=>String(data.get(key)||'');
     const kind=form.dataset.form;
     if(kind==='patient'){
-      try{const profile=savePatientProfile({id:localId(),name:val('name'),phone:val('phone'),address:val('address')});selectedPatientId=profile.id;render();notify('Patient saved in this browser’s shared demo directory.');}
+      try{const profile=savePatientProfile({id:localId(),name:val('name'),phone:val('phone'),address:val('address'),aadhaar:val('aadhaar')});selectedPatientId=profile.id;render();notify('Patient saved in this browser’s shared demo directory.');}
       catch(error){notify(error.message,true);}return;
     }
     if(kind==='request'||kind==='dispense'){
@@ -1108,7 +1113,7 @@ if (typeof module !== 'undefined') module.exports = KDMC;
       if(kind==='request')transact(draft=>K.createRequest(draft,role,rows,val('reason'),val('destination')||own()),'Stock request submitted.');
       else {
         const profile={id:val('patientId')||localId(),name:val('patient').trim(),phone:val('phone'),address:val('address')};
-        transact(draft=>K.dispense(draft,role,{...profile,aadhaar:val('aadhaar')},rows),'Free issue posted and patient profile saved.',()=>{savePatientProfile(profile);selectedPatientId=profile.id;});
+        transact(draft=>K.dispense(draft,role,{...profile,aadhaar:val('aadhaar')},rows),'Free issue posted and patient profile saved.',()=>{savePatientProfile({...profile,aadhaar:val('aadhaar')});selectedPatientId=profile.id;});
       }
     }
     if(kind==='consolidate')transact(draft=>{
@@ -1135,10 +1140,13 @@ if (typeof module !== 'undefined') module.exports = KDMC;
     if(target.matches('[data-table-search]')){applyTableFilters(target.closest('.section'));return;}
     if(target.matches('[data-facility-search]')){applyFacilityFilters();return;}
     if(target.name==='patientSearch'){
-      const person=patients.find(patient=>patientDisplay(patient)===target.value);
-      if(!person){selectedPatientId='';target.form.elements.patientId.value='';}
+      const matches=patients.filter(patient=>patientDisplay(patient)===target.value),person=matches.length===1?matches[0]:null;
+      if(!person){selectedPatientId='';target.form.elements.patientId.value='';target.form.elements.phone.value='';target.form.elements.address.value='';target.form.elements.phoneDisplay.value='';target.form.elements.addressDisplay.value='';target.form.elements.phoneDisplay.readOnly=false;target.form.elements.addressDisplay.readOnly=false;}
       return;
     }
+    if(target.name==='patient'&&selectedPatientId){selectedPatientId='';target.form.elements.patientId.value='';target.form.elements.phone.value='';target.form.elements.address.value='';target.form.elements.phoneDisplay.value='';target.form.elements.addressDisplay.value='';target.form.elements.phoneDisplay.readOnly=false;target.form.elements.addressDisplay.readOnly=false;}
+    if(target.name==='phoneDisplay'){target.form.elements.phone.value=target.value;return;}
+    if(target.name==='addressDisplay'){target.form.elements.address.value=target.value;return;}
     const input=target.closest('.search-pick');
     if(!input)return;
     const select=input.parentElement.querySelector('select');
