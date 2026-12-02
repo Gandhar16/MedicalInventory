@@ -253,6 +253,22 @@ describe('sourcing, escalation, and reserved minimum stock', () => {
 });
 
 describe('dispatch, receipt, and cross-division movement', () => {
+  it('records zero and partial receipts per shipment and alerts each parent through CDS',()=>{
+    const {s,req,line}=seedRequest();approve(s,'x',req,line);
+    s.stock.push({site:'x',item:'syringe10',batch:'SHORT',expiry:K.offset(100),qty:12});
+    const t=K.allocate(s,'x',req,line,K.stockRow(s,'x','syringe10','SHORT'),12);K.dispatch(s,'x',t);
+    assert.throws(()=>K.receive(s,'aread',t,0,true));
+    K.receive(s,'a',t,0,true);
+    assert.equal(t.status,'Closed short');assert.equal(t.received,0);assert.equal(t.shortage.qty,12);
+    for(const role of ['a','x','kds','cds','cpo']) assert.ok(K.alerts(s,role).some(a=>a.title==='Missing shipment stock'));
+    assert.equal(K.alerts(s,'dds').some(a=>a.title==='Missing shipment stock'),false);
+  });
+  it('rejects blank, negative, fractional whole-unit and excess receipts without changing stock',()=>{
+    const {s,req,line}=seedRequest();approve(s,'x',req,line);s.stock.push({site:'x',item:'syringe10',batch:'EDGE',expiry:K.offset(100),qty:5});
+    const t=K.allocate(s,'x',req,line,K.stockRow(s,'x','syringe10','EDGE'),5);K.dispatch(s,'x',t);const before=s.stock.filter(r=>r.site==='a'&&r.batch==='EDGE').length;
+    for(const bad of ['',-1,1.5,6])assert.throws(()=>K.receive(s,'a',t,bad));
+    assert.equal(t.received,0);assert.equal(s.stock.filter(r=>r.site==='a'&&r.batch==='EDGE').length,before);
+  });
   it('requires an HWC supplier to preserve its minimum when reserving stock', () => {
     const {s,req,line}=seedRequest(); approve(s,'x',req,line);
     const b=K.stockRow(s,'b','syringe10','SY-B18'),sub=K.createSupplyRequest(s,'x',req,line,b,10);
@@ -295,6 +311,22 @@ describe('dispatch, receipt, and cross-division movement', () => {
 });
 
 describe('dispensing, patient fields, batches, alerts, and catalogue', () => {
+  it('records when a later-expiring batch is issued while an earlier batch was usable',()=>{
+    const s=fresh();s.stock=s.stock.filter(row=>row.site!=='a'||row.item!=='tablet');
+    const early={site:'a',item:'tablet',batch:'EARLIER',expiry:K.offset(10),qty:10},later={site:'a',item:'tablet',batch:'LATER',expiry:K.offset(90),qty:10};s.stock.push(early,later);
+    const record=K.dispense(s,'a',{name:'Fictional'},[{item:'tablet',batch:'LATER',qty:2}]);
+    assert.equal(record.bypassed.length,1);assert.equal(record.bypassed[0].earlierBatch,'EARLIER');
+    K.dispense(s,'a',{name:'Fictional'},[{item:'tablet',batch:'EARLIER',qty:1}]);
+    assert.equal(s.dispersals[0].bypassed.length,0);
+  });
+  it('writes off only expired unreserved stock and rejects non-supervisors and excess quantities',()=>{
+    const s=fresh();s.stock.push({site:'x',item:'syringe10',batch:'WRITE-OFF',expiry:K.offset(-1),qty:4,unitCost:2});
+    assert.throws(()=>K.writeOffExpired(s,'a','syringe10','WRITE-OFF',1));
+    assert.throws(()=>K.writeOffExpired(s,'x','syringe10','SY-B18',1));
+    assert.throws(()=>K.writeOffExpired(s,'x','syringe10','WRITE-OFF',5));
+    const entry=K.writeOffExpired(s,'x','syringe10','WRITE-OFF',4);assert.equal(entry.qty,4);assert.equal(K.stockRow(s,'x','syringe10','WRITE-OFF').qty,0);
+    assert.throws(()=>K.writeOffExpired(s,'x','syringe10','WRITE-OFF',1));
+  });
   it('deducts only issued quantities from the selected batches and records timestamp', () => {
     const s=fresh();
     const rec=K.dispense(s,'a',{name:'Demo Patient',aadhaar:'123456789012',phone:'',address:''},[
@@ -322,13 +354,14 @@ describe('dispensing, patient fields, batches, alerts, and catalogue', () => {
     const s=fresh(),row=K.stockRow(s,'cds','tablet','PT-CD01'),qtyBefore=row.qty;
     const receipt={item:'tablet',batch:row.batch,expiry:row.expiry,manufacturedOn:row.manufacturedOn,
       manufacturer:row.manufacturer,supplier:row.supplier,company:row.company,unitCost:row.unitCost,qty:2};
-    K.supplierReceipt(s,'cds',receipt);
+    K.supplierReceipt(s,'purchase',receipt);
     assert.equal(K.stockRow(s,'cds','tablet','PT-CD01').qty,qtyBefore+2);
-    assert.throws(()=>K.supplierReceipt(s,'cds',{...receipt,manufacturer:'Different Manufacturer'}));
-    assert.throws(()=>K.supplierReceipt(s,'cds',{...receipt,expiry:K.offset(-1)}));
-    assert.throws(()=>K.supplierReceipt(s,'cds',{...receipt,manufacturedOn:K.offset(1)}));
-    assert.throws(()=>K.supplierReceipt(s,'cds',{...receipt,unitCost:'not-a-cost'}));
-    assert.throws(()=>K.supplierReceipt(s,'cds',{...receipt,batch:'NEW',supplier:''}));
+    assert.throws(()=>K.supplierReceipt(s,'purchase',{...receipt,manufacturer:'Different Manufacturer'}));
+    assert.throws(()=>K.supplierReceipt(s,'purchase',{...receipt,expiry:K.offset(-1)}));
+    assert.throws(()=>K.supplierReceipt(s,'purchase',{...receipt,manufacturedOn:K.offset(1)}));
+    assert.throws(()=>K.supplierReceipt(s,'purchase',{...receipt,unitCost:'not-a-cost'}));
+    assert.throws(()=>K.supplierReceipt(s,'purchase',{...receipt,batch:'NEW',supplier:''}));
+    assert.throws(()=>K.supplierReceipt(s,'cds',{...receipt,batch:'HEAD-TRY'}));
     assert.throws(()=>K.supplierReceipt(s,'x',{...receipt,batch:'NEW'}));
   });
   it('alerts the facility and immediate parent, but not higher or unrelated levels', () => {
@@ -338,13 +371,14 @@ describe('dispensing, patient fields, batches, alerts, and catalogue', () => {
     assert.equal(has('kds','b'),false);assert.equal(has('y','b'),false);
   });
   it('allows only CDS to add catalogue items and validates strip pack size', () => {
-    const s=fresh(),id=K.addItem(s,'cds',{name:'Demo medicine',size:'25 mg',unit:'strips',perPack:50,category:'Tablets'});
+    const s=fresh(),id=K.addItem(s,'purchase',{name:'Demo medicine',size:'25 mg',unit:'strips',perPack:50,category:'Tablets'});
     assert.equal(K.items[id].name,'Demo medicine · 25 mg');assert.equal(K.items[id].perPack,50);assert.equal(K.items[id].category,'Tablets');assert.equal(s.floors.a[id],0);
     assert.throws(()=>K.addItem(s,'x',{name:'No',size:'1',unit:'units'}));
     assert.throws(()=>K.addItem(s,'aread',{name:'No',size:'1',unit:'units'}));
-    assert.throws(()=>K.addItem(s,'cds',{name:'',size:'1',unit:'units'}));
-    assert.throws(()=>K.addItem(s,'cds',{name:'No pack size',size:'50 tablets/strip',unit:'strips'}));
-    assert.throws(()=>K.addItem(s,'cds',{name:'Bad pack',size:'1',unit:'strips',perPack:1.5}));
-    assert.throws(()=>K.addItem(s,'cds',{name:'Bad category',size:'1',unit:'units',category:'Food'}));
+    assert.throws(()=>K.addItem(s,'purchase',{name:'',size:'1',unit:'units'}));
+    assert.throws(()=>K.addItem(s,'purchase',{name:'No pack size',size:'50 tablets/strip',unit:'strips'}));
+    assert.throws(()=>K.addItem(s,'purchase',{name:'Bad pack',size:'1',unit:'strips',perPack:1.5}));
+    assert.throws(()=>K.addItem(s,'purchase',{name:'Bad category',size:'1',unit:'units',category:'Food'}));
+    assert.throws(()=>K.addItem(s,'cds',{name:'Head only',size:'1',unit:'units'}));
   });
 });

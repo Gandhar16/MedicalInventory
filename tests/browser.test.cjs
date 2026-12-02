@@ -212,7 +212,7 @@ describe('browser workflows',()=>{
   it('allows CDS only to add catalogue medicines and post a full batch receipt',async()=>withPage(async(page,errors)=>{
     await role(page,'x');await nav(page,'My requests');
     assert.equal(await page.getByText('Add medicine to CDS catalogue').count(),0);
-    await role(page,'cds');await nav(page,'CDS goods receipt');
+    await role(page,'purchase');await nav(page,'CDS goods receipt');
     const search=page.locator('.search-pick').first();
     await search.fill('20 mL');
     assert.equal(await page.locator('select[name="item"]').first().inputValue(),'syringe20');
@@ -243,11 +243,27 @@ describe('browser workflows',()=>{
     await row.getByText('Batch details').click();
     assert.match(await row.innerText(),/Demo Manufacturer Ltd/);
     assert.match(await row.innerText(),/765\.00/);
-    await page.reload();await role(page,'cds');await nav(page,'CDS goods receipt');
+    await page.reload();await role(page,'purchase');await nav(page,'CDS goods receipt');
     assert.match(await page.locator('select[name="item"]').innerText(),/Edge Test Medicine/);
     await nav(page,'Stock and batches');
     await page.locator('.facility-stock-card').filter({hasText:'Central Drug Store'}).click();
     assert.match(await page.locator('#main').innerText(),/Tablets[\s\S]*Edge Test Medicine/);
+    assert.deepEqual(errors,[]);
+  }));
+
+  it('lets a facility supervisor write off an expired batch and shows it to CDS insights',async()=>withPage(async(page,errors)=>{
+    await role(page,'x');await nav(page,'Stock and batches');
+    await page.locator('.facility-stock-card').filter({hasText:'UPHC X'}).click();
+    await page.getByRole('button',{name:'All items'}).click();
+    const expired=page.getByRole('row').filter({hasText:'DEMO-EXPIRED-X-SYRUP'});
+    await expired.getByLabel('Expired quantity').fill('2');
+    const diagnostic=await expired.evaluate(row=>({action:row.querySelector('[data-action="writeoff"]')?.dataset.action,
+      value:row.querySelector('[data-writeoff-qty]')?.value,valid:row.querySelector('[data-writeoff-qty]')?.checkValidity()}));
+    assert.deepEqual(diagnostic,{action:'writeoff',value:'2',valid:true});
+    await expired.getByRole('button',{name:'Confirm write-off'}).click();
+    assert.equal(await page.locator('#flash').innerText(),'Expiry write-off recorded.');
+    await role(page,'cds');await nav(page,'Insights');
+    assert.match(await page.locator('#main').innerText(),/Recorded expiry write-offs[\s\S]*DEMO-EXPIRED-X-SYRUP[\s\S]*2 bottles/);
     assert.deepEqual(errors,[]);
   }));
 

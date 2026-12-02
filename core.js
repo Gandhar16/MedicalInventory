@@ -29,6 +29,7 @@ const KDMC = (() => {
   });
   roles.xentry = {site:'x',kind:'counter'};
   roles.aread = {site:'a',kind:'reader'};
+  roles.purchase = {site:'cds',kind:'purchase'};
   Object.keys(officers).forEach(role => { roles[role] = {site:'cds',kind:'officer'}; });
   const categories=['Tablets','Syrups','Salines','Solutions','Vials','Syringes','Cotton','Surgical equipment','Other medicines'];
   const items = {
@@ -46,7 +47,7 @@ const KDMC = (() => {
     vial10:{name:'Injection vial · 10 mL',size:'10 mL',unit:'vials',whole:true,category:'Vials'},
     vial30:{name:'Injection vial · 30 mL',size:'30 mL',unit:'vials',whole:true,category:'Vials'}
   };
-  const roleLabel = id => officers[id] || (id === 'aread' ? 'HWC A · Read only' :
+  const roleLabel = id => officers[id] || (id === 'cds' ? 'CDS · Head' : id === 'purchase' ? 'CDS · Purchase Department' : id === 'aread' ? 'HWC A · Read only' :
     id === 'xentry' ? 'UPHC X · Counter' : facilities[id]?.name);
   const label = id => facilities[id]?.name || officers[id] || id;
   function inBranch(root,site) {
@@ -56,13 +57,15 @@ const KDMC = (() => {
   const canSeeSite = (role,site) => roles[role].kind === 'supervisor' || roles[role].kind === 'officer'
     ? inBranch(roles[role].site,site) : roles[role].site === site;
   const isFacilitySupervisor = role => roles[role].kind === 'supervisor';
+  const canPurchase = role => roles[role]?.kind === 'purchase';
+  const canReceive = role => canCounter(role) || ['kds','dds','cds'].includes(role);
   const canCounter = role => ['counter','supervisor'].includes(roles[role].kind)
     && ['HWC','UPHC','RPHC'].includes(facilities[roles[role].site].type);
   const fmt = value => Number(Number(value).toFixed(4));
   function must(condition,message) { if (!condition) throw new Error(message); }
   function qty(value,item,zero = false) {
     const n = Number(value);
-    must(Number.isFinite(n) && (zero ? n >= 0 : n > 0) &&
+    must(String(value ?? '').trim() !== '' && Number.isFinite(n) && (zero ? n >= 0 : n > 0) &&
       (!items[item].whole || Number.isInteger(n)) && n === fmt(n), 'Enter a valid quantity in the item’s unit.');
     return n;
   }
@@ -131,7 +134,7 @@ const KDMC = (() => {
   const canAct = (role,line,req) => isFacilitySupervisor(role) && line.queue === roles[role].site &&
     line.decision==='Approved' && (!line.case || line.case.status !== 'Reviewing') && !!req;
   const canOfficer = (role,line) => line.case?.status === 'Reviewing' && chain[line.case.step] === role;
-  const canManageTransfer = (role,t) => (t.supplyRequestId ? roles[role]?.site===t.source : isFacilitySupervisor(role) && inBranch(roles[role].site,t.authority));
+  const canManageTransfer = (role,t) => (t.supplyRequestId ? canCounter(role) && roles[role].site===t.source : isFacilitySupervisor(role) && inBranch(roles[role].site,t.authority));
   const readyToReceive = t => t.status === 'In transit' && t.leg === t.path.length - 2;
   const requestStatus = req => req.lines.some(l => l.decision === 'Pending') ? 'Pending'
     : req.lines.every(l => l.decision === 'Approved') ? 'Approved'
@@ -257,11 +260,23 @@ const KDMC = (() => {
       if(childLine?.consolidationOrderId===order.id)delete childLine.consolidationOrderId;
     }
   }
+  function sortSources(rows,destination) {
+    const path = site => {
+      const result=[];
+      for(let node=site;node;node=facilities[node]?.parent) result.push(node);
+      return result;
+    };
+    const target=path(destination);
+    const distance=site=>path(site).findIndex(node=>target.includes(node))+
+      target.findIndex(node=>inBranch(node,site));
+    return [...rows].sort((a,b)=>distance(a.site)-distance(b.site) ||
+      a.expiry.localeCompare(b.expiry) || a.batch.localeCompare(b.batch));
+  }
   function sources(state,role,req,line) {
     if (!canAct(role,line,req)) return [];
-    return state.stock.filter(r => r.item === line.item && r.site !== req.site &&
+    return sortSources(state.stock.filter(r => r.item === line.item && r.site !== (req.destination||req.site) &&
       !(facilities[r.site]?.type==='HWC' && facilities[r.site]?.parent===roles[role].site) &&
-      canSeeSite(role,r.site) && transferable(state,r) > 0).sort((a,b) => a.expiry.localeCompare(b.expiry));
+      canSeeSite(role,r.site) && transferable(state,r) > 0),req.destination||req.site);
   }
   function allocate(state,role,req,line,row,amount) {
     const n = qty(amount,line.item);
@@ -293,10 +308,10 @@ const KDMC = (() => {
     return sub;
   }
   function decideSupplyRequest(state,role,sub,approved) {
-    must(sub.status==='Pending'&&roles[role]?.site===sub.source,'This supply request is not assigned to this facility.');
+    must(sub?.status==='Pending'&&canCounter(role)&&roles[role].site===sub.source,'This supply request is not assigned to this facility.');
+    if(!approved){sub.status='Rejected';history(state,'Internal supply rejected',sub.source,role,sub.id);return;}
     const row=stockRow(state,sub.source,sub.item,sub.batch);
     must(row&&sub.qty<=transferable(state,row),'The protected stock limit no longer allows this transfer.');
-    if(!approved){sub.status='Rejected';history(state,'Internal supply rejected',sub.source,role,sub.id);return;}
     const t={id:makeId(state,'TRF'),req:sub.req,line:sub.line,item:sub.item,source:sub.source,dest:sub.dest,finalDest:sub.finalDest,
       authority:sub.requestedBy,supplyRequestId:sub.id,batch:sub.batch,expiry:sub.expiry,qty:sub.qty,received:0,loss:0,
       manufacturedOn:row.manufacturedOn,manufacturer:row.manufacturer,supplier:row.supplier,company:row.company,unitCost:row.unitCost,
@@ -309,6 +324,7 @@ const KDMC = (() => {
   function escalate(state,role,req,line) {
     must(canAct(role,line,req) && uncovered(state,line)>0,'No approved shortage to forward.');
     const amount = uncovered(state,line);
+    line.escalatedAt=timestamp();
     if (line.queue === 'cds') {
       must(!line.case,'This shortage already has an officer decision.');
       line.case = {step:1,status:'Reviewing',amount};
@@ -355,28 +371,33 @@ const KDMC = (() => {
     t.status = 'Staged';
     history(state,'Stock staged',t.path[t.leg+1],role,t.id + ' · ' + t.qty);
   }
-  function receive(state,role,t,amount) {
-    must(canCounter(role) && roles[role].site === t.dest && readyToReceive(t),'This receipt must be confirmed at its destination.');
-    const n = qty(amount,t.item);
+  function receive(state,role,t,amount,reportMissing=false) {
+    must(canReceive(role) && roles[role].site === t.dest && readyToReceive(t),'This receipt must be confirmed at its destination.');
+    const n = qty(amount,t.item,reportMissing);
     must(n <= positive(t.qty-t.received-t.loss),'Quantity exceeds the remaining shipment.');
-    must(t.expiry >= today(),'This batch has expired. Ask the supervising store to resolve the shipment.');
-    addStock(state,{site:t.dest,item:t.item,batch:t.batch,expiry:t.expiry,qty:n,manufacturedOn:t.manufacturedOn,
+    const req=request(state,t.req),line = lineOf(req,t.line);
+    if(n>0) addStock(state,{site:t.dest,item:t.item,batch:t.batch,expiry:t.expiry,qty:n,manufacturedOn:t.manufacturedOn,
       manufacturer:t.manufacturer,supplier:t.supplier,company:t.company,unitCost:t.unitCost});
     t.received = fmt(t.received + n);
-    const req=request(state,t.req),line = lineOf(req,t.line);
+    (t.receipts ||= []).push({qty:n,time:timestamp(),role});
     if(t.dest===(req.destination||req.site))line.received = fmt(line.received + n);
     if (t.received + t.loss >= t.qty) t.status = 'Received';
-    history(state,'Stock received',t.dest,role,t.req + ' · ' + n + ' ' + items[t.item].unit);
+    if(n>0) history(state,'Stock received',t.dest,role,t.req + ' · ' + items[t.item].name+' · '+t.batch+' · '+n+' '+items[t.item].unit);
+    if(reportMissing && positive(t.qty-t.received-t.loss)>0) closeShort(state,role,t,line);
   }
   function resolveLoss(state,role,t) {
-    must(canManageTransfer(role,t) && readyToReceive(t),'No final-leg shortage is available to resolve.');
+    must(canManageTransfer(role,t) && t.status==='In transit' && t.leg===t.path.length-2,'No final-leg shortage is available to resolve.');
     const amount = positive(t.qty-t.received-t.loss);
     must(t.received > 0 && amount > 0,'Record a partial receipt before closing the short shipment.');
+    closeShort(state,role,t,lineOf(request(state,t.req),t.line));
+  }
+  function closeShort(state,role,t,line) {
+    const amount=positive(t.qty-t.received-t.loss);
     t.loss = fmt(t.loss + amount);
     t.status = 'Closed short';
-    const line = lineOf(request(state,t.req),t.line);
+    t.shortage={qty:amount,time:timestamp(),by:roleLabel(role)};
     if (!line.queue) line.queue = t.authority;
-    history(state,'Short shipment resolved',t.dest,role,t.id + ' · ' + amount + ' outstanding on request');
+    history(state,'Short shipment resolved',t.dest,role,t.req+' · '+t.id+' · '+items[t.item].name+' · '+t.batch+' · '+amount+' missing');
   }
   function dispense(state,role,patient,rows) {
     must(canCounter(role),'This role cannot dispense.');
@@ -392,7 +413,16 @@ const KDMC = (() => {
       combined.set(batch,fmt((combined.get(batch)||0)+n));
     }
     for (const [batch,n] of combined) must(n <= usable(state,batch),'Quantity exceeds the usable, unreserved stock in a selected batch.');
-    const record = {id:makeId(state,'DSP'),patientId:patient.id||null,site,staff:roleLabel(role),time:timestamp(),patient:{
+    const bypassed = [];
+    for (const [batch,n] of combined) {
+      for (const earlier of state.stock) {
+        if (earlier.site!==site || earlier.item!==batch.item || earlier.expiry>=batch.expiry) continue;
+        const remaining=positive(usable(state,earlier)-(combined.get(earlier)||0));
+        if(remaining>0) bypassed.push({item:batch.item,batch:batch.batch,expiry:batch.expiry,issued:n,
+          earlierBatch:earlier.batch,earlierExpiry:earlier.expiry,earlierAvailable:remaining});
+      }
+    }
+    const record = {id:makeId(state,'DSP'),patientId:patient.id||null,site,staff:roleLabel(role),time:timestamp(),bypassed,patient:{
       name:patient.name.trim(),aadhaarLast4:patient.aadhaar?patient.aadhaar.slice(-4):'',phone:patient.phone||'',address:patient.address||''},
       rows:[...combined].map(([batch,n]) => ({item:batch.item,batch:batch.batch,expiry:batch.expiry,qty:n}))};
     for (const [batch,n] of combined) batch.qty = fmt(batch.qty - n);
@@ -401,7 +431,7 @@ const KDMC = (() => {
     return record;
   }
   function supplierReceipt(state,role,row) {
-    must(role === 'cds','External supply is received at CDS.');
+    must(canPurchase(role),'Only the CDS Purchase Department can post external supply.');
     const batch=String(row.batch||'').trim(),manufacturedOn=String(row.manufacturedOn||'');
     const manufacturer=String(row.manufacturer||'').trim(),supplier=String(row.supplier||'').trim(),company=String(row.company||'').trim();
     const unitCost=Number(row.unitCost);
@@ -412,11 +442,25 @@ const KDMC = (() => {
     must(Number.isFinite(unitCost)&&unitCost>=0,'Enter a valid non-negative supply cost per unit.');
     const accepted=qty(row.qty,row.item);
     addStock(state,{site:'cds',item:row.item,batch,expiry:row.expiry,qty:accepted,manufacturedOn,manufacturer,supplier,company,unitCost:fmt(unitCost)});
+    (state.intakes ||= []).push({site:'cds',item:row.item,batch,qty:accepted,time:timestamp()});
     history(state,'CDS goods receipt','cds',role,batch+' · '+accepted+' '+items[row.item].unit+
       ' · Mfg '+manufacturedOn+' · Exp '+row.expiry+' · '+manufacturer+' · '+supplier+' · '+company+' · ₹'+unitCost.toFixed(2)+'/unit');
   }
+  function writeOffExpired(state,role,item,batch,amount) {
+    must(isFacilitySupervisor(role),'A facility supervisor must record expiry write-offs.');
+    const site=roles[role].site;
+    const row=stockRow(state,site,item,batch);
+    must(row && row.expiry<today(),'Choose an expired batch at your own store.');
+    const n=qty(amount,item);
+    must(n<=positive(row.qty-reserved(state,row)),'Write-off exceeds unreserved stock in this batch.');
+    row.qty=fmt(row.qty-n);
+    const entry={site,item,batch,expiry:row.expiry,qty:n,unitCost:row.unitCost,time:timestamp(),staff:roleLabel(role)};
+    (state.expiryWriteOffs ||= []).unshift(entry);
+    history(state,'Expiry write-off',site,role,items[item].name+' · '+batch+' · '+n+' '+items[item].unit);
+    return entry;
+  }
   function addItem(state,role,input) {
-    must(role==='cds','Only CDS can add catalogue items.');
+    must(canPurchase(role),'Only the CDS Purchase Department can add catalogue items.');
     const name=String(input.name||'').trim(),size=String(input.size||'').trim(),unit=String(input.unit||'').trim(),category=String(input.category||'Other medicines').trim();
     must(name&&size&&unit,'Enter a medicine name, size, and counting unit.');
     must(categories.includes(category),'Choose a valid product category.');
@@ -449,12 +493,20 @@ const KDMC = (() => {
       alerts.push({site:row.site,item:row.item,title:row.expiry < today() ? 'Expired' : 'Near expiry',
         detail:row.batch+' · '+row.expiry});
     }
+    if(isFacilitySupervisor(role) || roles[role].kind==='counter' || roles[role].kind==='officer') {
+      for(const t of state.transfers.filter(t=>t.shortage &&
+        (role==='cds' ? inBranch('cds',t.dest) : officers[role] ? inBranch('cds',t.dest) :
+          (home===t.dest || inBranch(home,t.dest))))) {
+        alerts.unshift({site:t.dest,item:t.item,title:'Missing shipment stock',
+          detail:t.req+' · '+t.id+' · Batch '+t.batch+' · '+t.shortage.qty+' '+items[t.item].unit+' missing'});
+      }
+    }
     return alerts;
   }
   return {today,timestamp,offset,facilities,officers,chain,roles,items,categories,roleLabel,label,inBranch,canSeeSite,
-    canCounter,isFacilitySupervisor,must,qty,fmt,positive,stockRow,usable,floor,available,transferable,
+    canCounter,canReceive,canPurchase,isFacilitySupervisor,must,qty,fmt,positive,stockRow,usable,floor,available,transferable,sortSources,
     request,lineOf,transfer,outstanding,commitment,uncovered,canAct,canReview,canOfficer,canManageTransfer,
     readyToReceive,requestStatus,init,createRequest,consolidationDemand,createConsolidatedOrder,decide,sources,allocate,createSupplyRequest,decideSupplyRequest,escalate,officerDecision,
-    dispatch,stage,receive,resolveLoss,dispense,supplierReceipt,addItem,alerts};
+    dispatch,stage,receive,resolveLoss,dispense,supplierReceipt,addItem,writeOffExpired,alerts};
 })();
 if (typeof module !== 'undefined') module.exports = KDMC;
