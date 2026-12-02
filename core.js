@@ -166,6 +166,23 @@ const KDMC = (() => {
       row.company ||= 'Demo Pharma Co.';
       row.unitCost ??= Number((8+itemIndex*3.75+(siteIndex%5)*1.4).toFixed(2));
     });
+    addStock(state,{site:'x',item:'syrup',batch:'DEMO-EXPIRED-X-SYRUP',expiry:offset(-12),qty:6,manufacturedOn:offset(-420),
+      manufacturer:'Synthetic Demo Manufacturer',supplier:'Synthetic Demo Supplier',company:'Synthetic Demo Pharma',unitCost:19.5});
+    const demoIssues=[
+      ['a','syringe5','SAMPLE-A-SYRINGE5',3,4],['b','tablet','PT-B08',16,5],['c','syringe20','SAMPLE-C-SYRINGE20',9,7],
+      ['x','tablet','PT-X15',28,8],['y','syrup','SAMPLE-Y-SYRUP',7,10],['kr','vial5','SAMPLE-KR-VIAL5',12,12],
+      ['dz','saline500','SAMPLE-DZ-SALINE500',24,14],['dr','cotton','SAMPLE-DR-COTTON',5,17],
+      ['f','syringe5','SAMPLE-F-SYRINGE5',10,19],['x','vial5','SAMPLE-X-VIAL5',16,21],['kr','tablet','SAMPLE-KR-TABLET',24,25]
+    ];
+    for(const [site,item,batch,requested,daysAgo] of demoIssues){
+      const row=stockRow(state,site,item,batch);if(!row)continue;
+      const protectedFloor=facilities[site].type==='HWC'?(state.floors[site]?.[item]||0):0;
+      const amount=Math.min(requested,positive(row.qty-protectedFloor));if(amount<=0)continue;
+      const record=dispense(state,site,{name:'Fictional demo patient'},[{item,batch,qty:amount}]);
+      record.time=new Date(Date.now()-daysAgo*86400000).toISOString();
+      const log=state.history.find(entry=>entry.kind==='Free issue confirmed'&&entry.detail.startsWith(record.id+' ·'));
+      if(log)log.time=record.time;
+    }
     createRequest(state,'a',[{item:'syringe10',qty:40}],'Routine replenishment');
     return state;
   }
@@ -375,7 +392,7 @@ const KDMC = (() => {
       combined.set(batch,fmt((combined.get(batch)||0)+n));
     }
     for (const [batch,n] of combined) must(n <= usable(state,batch),'Quantity exceeds the usable, unreserved stock in a selected batch.');
-    const record = {id:makeId(state,'DSP'),site,staff:roleLabel(role),time:timestamp(),patient:{
+    const record = {id:makeId(state,'DSP'),patientId:patient.id||null,site,staff:roleLabel(role),time:timestamp(),patient:{
       name:patient.name.trim(),aadhaarLast4:patient.aadhaar?patient.aadhaar.slice(-4):'',phone:patient.phone||'',address:patient.address||''},
       rows:[...combined].map(([batch,n]) => ({item:batch.item,batch:batch.batch,expiry:batch.expiry,qty:n}))};
     for (const [batch,n] of combined) batch.qty = fmt(batch.qty - n);

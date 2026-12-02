@@ -99,16 +99,43 @@ describe('browser workflows',()=>{
     const cards=page.locator('.facility-stock-card');
     assert.equal(await cards.count(),3);
     assert.match(await cards.filter({hasText:'UPHC X'}).innerText(),/₹[\d,]+\.\d{2}/);
+    await page.locator('select[data-facility-type]').selectOption('HWC');
+    assert.equal(await page.locator('.facility-stock-card:visible').count(),2);
+    await page.locator('[data-facility-search]').fill('HWC A');
+    assert.equal(await page.locator('.facility-stock-card:visible').count(),1);
+    await page.locator('[data-facility-search]').fill('');await page.locator('select[data-facility-type]').selectOption('');
     await cards.filter({hasText:'UPHC X'}).click();
     assert.match(await page.locator('#main').innerText(),/Syringes/);
     assert.match(await page.locator('#main').innerText(),/Salines/);
+    assert.ok(await page.getByRole('columnheader',{name:'Cost / unit'}).count()>0);
+    assert.ok(await page.getByRole('columnheader',{name:'Total item value'}).count()>0);
     await page.getByRole('button',{name:'All items'}).click();
     assert.match(await page.locator('#main').innerText(),/Category[\s\S]*Salines[\s\S]*Syringes/);
+    await page.locator('[data-table-filter="0"]').selectOption('Salines');
+    assert.ok(await page.locator('tr[data-filter-row]:visible').count()>=3);
+    await page.locator('[data-table-search]').fill('Normal saline · 100 mL');
+    assert.equal(await page.locator('tr[data-filter-row]:visible').count(),1);
+    await page.getByRole('button',{name:'Clear filters'}).click();
+    assert.ok(await page.locator('tr[data-filter-row]:visible').count()>1);
     await page.getByRole('button',{name:'Back to facilities'}).click();
     await role(page,'a');await nav(page,'Stock and batches');
     assert.equal(await page.locator('.facility-stock-card').count(),1);
     assert.match(await page.locator('.facility-stock-card').innerText(),/HWC A/);
     assert.doesNotMatch(await page.locator('#main').innerText(),/HWC B|UPHC Y|Dombivli/);
+    assert.deepEqual(errors,[]);
+  }));
+
+  it('shows decision-ready stock and dispensing insights only to CDS and higher authorities',async()=>withPage(async(page,errors)=>{
+    await role(page,'kds');assert.equal(await page.getByRole('navigation').getByRole('button',{name:'Insights',exact:true}).count(),0);
+    await role(page,'cds');await nav(page,'Insights');
+    assert.match(await page.locator('#main').innerText(),/Facility stock handling/);
+    assert.match(await page.locator('#main').innerText(),/Expired stock still on hand/);
+    assert.match(await page.locator('#main').innerText(),/Most issued medicine and facility/);
+    assert.match(await page.locator('#main').innerText(),/[1-9]\d* records/);
+    assert.match(await page.locator('#main').innerText(),/Expired stock still on hand\s*₹(?!0\.00)[\d,]+\.\d{2}/);
+    await page.locator('[data-insights-period]').selectOption('90');
+    assert.match(await page.locator('#main').innerText(),/Last 90 days/);
+    await role(page,'com');await nav(page,'Insights');assert.match(await page.locator('#main').innerText(),/Facility stock handling/);
     assert.deepEqual(errors,[]);
   }));
 
@@ -224,7 +251,7 @@ describe('browser workflows',()=>{
     assert.deepEqual(errors,[]);
   }));
 
-  it('does not persist entered patient identifiers or contact details in browser storage',async()=>withPage(async(page,errors)=>{
+  it('saves the patient profile for browser-local reuse but never stores a full Aadhaar number',async()=>withPage(async(page,errors)=>{
     await nav(page,'Dispense to patient');
     await page.getByLabel('Patient name').fill('Fictional Patient 7831');
     await page.getByLabel('Aadhaar number').fill('123456789012');
@@ -234,7 +261,37 @@ describe('browser workflows',()=>{
     await page.getByLabel('Quantity',{exact:true}).fill('1');
     await page.getByRole('button',{name:'Confirm free issue'}).click();
     const stored=await page.evaluate(()=>localStorage.getItem('kdmc-store-demo-v7'));
-    for(const sensitive of ['123456789012','Fictional Patient 7831','5550109','123 Demo Street'])assert.equal(stored.includes(sensitive),false);
+    const directory=await page.evaluate(()=>localStorage.getItem('kdmc-demo-patients-v1'));
+    assert.equal(stored.includes('123456789012'),false);assert.equal(directory.includes('123456789012'),false);
+    assert.equal(directory.includes('Fictional Patient 7831'),true);assert.equal(directory.includes('5550109'),true);assert.equal(directory.includes('123 Demo Street'),true);
+    assert.equal(stored.includes('Fictional Patient 7831'),false);
+    await nav(page,'Dispensing history');assert.match(await page.locator('#main').innerText(),/Fictional Patient 7831/);
+    await page.reload();await nav(page,'Dispensing history');assert.match(await page.locator('#main').innerText(),/Fictional Patient 7831/);
+    assert.deepEqual(errors,[]);
+  }));
+
+  it('shares searchable patient profiles between demo facilities and permits all roles to view the directory',async()=>withPage(async(page,errors)=>{
+    await nav(page,'Patient directory');
+    await page.getByLabel('Patient name').fill('Fictional Returning Patient');
+    await page.getByLabel('Phone').fill('5550198');await page.getByLabel('Address').fill('42 Demo Lane');
+    await page.getByRole('button',{name:'Save patient'}).click();
+    await page.getByText('Fictional Returning Patient',{exact:true}).waitFor();
+    await role(page,'aread');await nav(page,'Patient directory');
+    assert.match(await page.locator('#main').innerText(),/Fictional Returning Patient[\s\S]*5550198[\s\S]*42 Demo Lane/);
+    assert.equal(await page.getByRole('button',{name:'Save patient'}).count(),0);
+    await role(page,'com');await nav(page,'Patient directory');assert.match(await page.locator('#main').innerText(),/Fictional Returning Patient/);
+    await role(page,'b');await nav(page,'Dispense to patient');
+    const search=page.getByLabel('Find returning patient');
+    const suggestion=await page.locator('#patient-options option').getAttribute('value');
+    await search.fill(suggestion);await search.dispatchEvent('change');
+    assert.equal(await page.getByLabel('Patient name').inputValue(),'Fictional Returning Patient');
+    assert.equal(await page.getByLabel('Phone').inputValue(),'5550198');
+    assert.equal(await page.getByLabel('Address').inputValue(),'42 Demo Lane');
+    assert.equal(await page.getByLabel('Aadhaar number').inputValue(),'');
+    const anotherBrowser=await page.context().browser().newPage();
+    await anotherBrowser.goto(demoUrl);await role(anotherBrowser,'aread');await nav(anotherBrowser,'Patient directory');
+    assert.doesNotMatch(await anotherBrowser.locator('#main').innerText(),/Fictional Returning Patient/);
+    await anotherBrowser.close();
     assert.deepEqual(errors,[]);
   }));
 

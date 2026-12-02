@@ -14,6 +14,16 @@ const seedRequest = (s=fresh()) => {
 const approve = (s,role,req,line) => K.decide(s,role,req,line,true);
 
 describe('request quantity and creation boundaries', () => {
+  it('seeds audit-consistent fictional dispensing examples and an expired demo batch for analytics',()=>{
+    const s=fresh();assert.equal(s.dispersals.length,11);
+    for(const record of s.dispersals){
+      assert.equal(record.patient.name,'Fictional demo patient');
+      for(const issued of record.rows){const row=K.stockRow(s,record.site,issued.item,issued.batch);assert.ok(row);assert.ok(row.qty>=0);}
+      assert.ok(Date.now()-Date.parse(record.time)<30*86400000);
+    }
+    const expired=K.stockRow(s,'x','syrup','DEMO-EXPIRED-X-SYRUP');
+    assert.ok(expired.qty>0);assert.equal(K.usable(s,expired),0);
+  });
   it('seeds every facility with a batch for every catalogue item so demo transfers can be explored',()=>{
     const s=fresh();
     for(const site of Object.keys(K.facilities))for(const item of Object.keys(K.items)){

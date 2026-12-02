@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const K = KDMC, storeKey = 'kdmc-store-demo-v7';
+  const K = KDMC, storeKey = 'kdmc-store-demo-v7', patientStoreKey='kdmc-demo-patients-v1';
   const main = document.querySelector('#main'), nav = document.querySelector('#nav');
   const roleSelect = document.querySelector('#role'), flash = document.querySelector('#flash');
   const themeToggle=document.querySelector('#theme-toggle'),themeKey='kdmc-store-theme';
@@ -23,9 +23,12 @@
   const headings = {
     home:['Overview','Today’s work and stock exceptions at a glance.'],
     stock:['Stock and batches','On-hand quantities, reservations, and expiry dates.'],
+    insights:['Insights','See stock value, dispensing patterns, and expiry risk across your authority.'],
     requests:['My requests','Submit a request and view decisions for your facility.'],
     receive:['Receive stock','Confirm what actually arrived at your facility.'],
     dispense:['Dispense to patient','Record exactly what was handed out for free.'],
+    dispensingHistory:['Dispensing history','Find past free issues recorded at your facility.'],
+    patients:['Patient directory','Find or register a patient for quicker counter entry.'],
     approvals:['Approvals and sourcing','Consolidate child requests, then approve and fulfil each request line.'],
     transfers:['Transfers','Coordinate dispatch, intermediate stops, and short shipments.'],
     intake:['CDS goods receipt','Add accepted external deliveries to central stock.'],
@@ -38,13 +41,26 @@
   let state;
   try { const saved = JSON.parse(localStorage.getItem(storeKey)); if(saved?.catalog)Object.assign(K.items,saved.catalog); state = saved?.version === 1 ? saved : K.init(); }
   catch { state = K.init(); }
-  let role = 'a', tab = 'home', openRequest = null, flashTimer, stockSite = '', stockView = 'category';
+  let role = 'a', tab = 'home', openRequest = null, flashTimer, stockSite = '', stockView = 'category', insightsDays='30', selectedPatientId='';
+  function loadPatients(){try{const saved=JSON.parse(localStorage.getItem(patientStoreKey));return Array.isArray(saved)?saved.filter(p=>p&&p.id&&p.name):[];}catch{return[];}}
+  let patients=loadPatients();
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const own = () => K.roles[role].site;
   const date = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(new Date(value));
   const moment = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(value));
   const quantity = (n,item) => '<span class="number">'+esc(K.fmt(n).toLocaleString('en-IN'))+'</span> '+esc(K.items[item].unit);
   const money = value => '₹'+Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const shortPhone=value=>value?('•••• '+String(value).replace(/\D/g,'').slice(-4)):'';
+  const patientDisplay=patient=>patient.name+' · '+(shortPhone(patient.phone)||'No phone')+' · '+patient.id;
+  function savePatientProfile(input){
+    const profile={id:input.id||'PAT-'+crypto.randomUUID().slice(0,8).toUpperCase(),name:String(input.name||'').trim(),
+      phone:String(input.phone||'').trim(),address:String(input.address||'').trim(),updatedAt:new Date().toISOString()};
+    if(!profile.name)throw new Error('Enter the patient name.');
+    const existing=patients.findIndex(p=>p.id===profile.id);
+    if(existing>=0)patients[existing]={...patients[existing],...profile};else patients.unshift({...profile,createdAt:profile.updatedAt});
+    localStorage.setItem(patientStoreKey,JSON.stringify(patients));
+    return profile;
+  }
   const button = (text,action,extra='',style='') => '<button type="button" class="button '+style+'" data-action="'+action+'" '+extra+'>'+esc(text)+'</button>';
   const go = (text,page,style='') => button(text,'go','data-page="'+page+'"',style);
   const badge = text => {
@@ -52,10 +68,37 @@
     return '<span class="badge '+tone+'">'+esc(text)+'</span>';
   };
   const section = (title,body) => '<section class="section"><h2>'+esc(title)+'</h2>'+body+'</section>';
-  const table = (headers,rows,empty='No records yet.') => rows.length ?
-    '<div class="table-wrap"><table><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+
-    '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>' :
-    '<p class="empty">'+esc(empty)+'</p>';
+  const stripMarkup=value=>String(value??'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+  const table = (headers,rows,empty='No records yet.',filters=null) => {
+    if(!rows.length)return '<p class="empty">'+esc(empty)+'</p>';
+    const config=filters===false?null:(filters|| (rows.length>=5?{}:null));
+    const selects=config?.selects||[];
+    const controls=config?'<div class="table-filters">'+(config.search===false?'':'<label>'+esc(config.searchLabel||'Search this list')+'<input type="search" data-table-search placeholder="Type to filter…" autocomplete="off"></label>')+
+      selects.map((filter,index)=>'<label>'+esc(filter.label)+'<select data-table-filter="'+index+'"><option value="">All</option>'+filter.options.map(value=>'<option value="'+esc(value)+'">'+esc(value)+'</option>').join('')+'</select></label>').join('')+'<button type="button" class="button quiet" data-action="clear-list-filters">Clear filters</button></div>':'';
+    const body=rows.map((row,index)=>{
+      const cells=Array.isArray(row)?row:row.cells;
+      const attrs=(config?.rowAttributes?.(row,index)||'')+selects.map((filter,filterIndex)=>' data-filter'+filterIndex+'="'+esc(filter.getValue?filter.getValue(row,index):stripMarkup(cells[filter.index]||''))+'"').join('');
+      return '<tr data-filter-row '+attrs+'>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
+    }).join('');
+    return controls+'<div class="table-wrap"><table><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+
+      '</tr></thead><tbody>'+body+'</tbody></table></div>'+(config?'<p class="empty filter-empty" hidden>No results match these filters.</p>':'');
+  };
+  function applyTableFilters(sectionNode){
+    const rows=[...sectionNode.querySelectorAll('[data-filter-row]')],search=(sectionNode.querySelector('[data-table-search]')?.value||'').trim().toLocaleLowerCase();
+    const filters=[...sectionNode.querySelectorAll('[data-table-filter]')],visible=rows.filter(row=>{
+      const haystack=(row.dataset.search||row.innerText).toLocaleLowerCase();
+      const matchesSearch=!search||haystack.includes(search);
+      const matchesSelect=filters.every(select=>!select.value||row.dataset['filter'+select.dataset.tableFilter]===select.value);
+      row.hidden=!(matchesSearch&&matchesSelect);return !row.hidden;
+    });
+    const empty=sectionNode.querySelector('.filter-empty');if(empty)empty.hidden=visible.length>0;
+  }
+  function applyFacilityFilters(){
+    const search=(main.querySelector('[data-facility-search]')?.value||'').trim().toLocaleLowerCase();
+    const type=main.querySelector('[data-facility-type]')?.value||'';
+    main.querySelectorAll('.facility-stock-card').forEach(card=>{card.hidden=!!((search&&!card.innerText.toLocaleLowerCase().includes(search))||(type&&card.dataset.facilityType!==type));});
+  }
+  const localId=()=>globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID():'local-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
   const reqKeys = (req,line) => 'data-request="'+req.id+'" data-line="'+line.id+'"';
   const ownRequests = () => state.requests.filter(req=>req.site===own());
   const ownReceipts = () => state.transfers.filter(t=>t.dest===own()&&K.readyToReceive(t));
@@ -71,14 +114,16 @@
       (K.canReview(role,req,line,state)||K.canOfficer(role,line)||K.canAct(role,line,req)) && K.outstanding(line)>0);
   }
   function pages() {
-    if (K.roles[role].kind==='officer') return ['home','approvals','stock','hierarchy','alerts','history'];
+    if (K.roles[role].kind==='officer') return ['home','insights','approvals','stock','hierarchy','patients','alerts','history'];
     const result=['home','stock','hierarchy'];
     if (K.canCounter(role) || role==='kds' || role==='dds' || K.roles[role].kind==='reader') result.push('requests');
-    if (K.canCounter(role)) result.push('receive','dispense');
+    if (K.canCounter(role)) result.push('receive','dispense','dispensingHistory');
     if (K.isFacilitySupervisor(role)) result.push('approvals','transfers');
     if (K.facilities[own()]?.type==='HWC') result.push('supply','transfers');
     result.push('orders');
-    if (role==='cds') result.push('intake');
+    if (role==='cds') result.splice(1,0,'insights');
+    if(role==='cds')result.push('intake');
+    result.push('patients');
     return [...result,'alerts','history'];
   }
   function notify(text,error=false) {
@@ -88,18 +133,20 @@
     clearTimeout(flashTimer);
     flashTimer=setTimeout(()=>flash.hidden=true,4800);
   }
-  function transact(action,message) {
+  function transact(action,message,after) {
     const draft=structuredClone(state);
+    let followupError='';
     try {
       action(draft);
       state=draft;
+      if(after)try{after();}catch{followupError=' The patient profile could not be saved in this browser.';}
       try {
         const persisted=structuredClone(state);
         persisted.dispersals=persisted.dispersals.map(record=>({...record,patient:{name:'Fictional demo patient',aadhaarLast4:'',phone:'',address:''}}));
         localStorage.setItem(storeKey,JSON.stringify(persisted));
       } catch { /* Local demo remains usable in memory. */ }
       render();
-      notify(message);
+      notify(message+followupError,!!followupError);
       return true;
     } catch (error) { notify(error.message,true); return false; }
   }
@@ -149,24 +196,76 @@
       .reduce((sum,r)=>sum+r.qty*Number(r.unitCost),0);
     if(!stockSite||!sites.includes(stockSite)){
       stockSite='';
-      return section('Stock value by facility','<p class="small muted">Choose a facility to inspect its stock. Values use recorded supply cost and are shown only for facilities in your access scope.</p><div class="facility-stock-grid">'+sites.map(site=>{
+      return section('Stock value by facility','<p class="small muted">Choose a facility to inspect its stock. Values use recorded supply cost and are shown only for facilities in your access scope.</p><div class="table-filters"><label>Find a facility<input type="search" data-facility-search placeholder="Search facility…" autocomplete="off"></label><label>Facility type<select data-facility-type><option value="">All facility types</option>'+[...new Set(sites.map(site=>K.facilities[site].type))].sort().map(type=>'<option>'+esc(type)+'</option>').join('')+'</select></label></div><div class="facility-stock-grid">'+sites.map(site=>{
         const batches=state.stock.filter(r=>r.site===site),products=new Set(batches.map(r=>r.item)).size;
-        return '<button type="button" class="facility-stock-card" data-action="stock-facility" data-site="'+esc(site)+'"><strong>'+esc(K.label(site))+'</strong><span class="muted small">Total stock value</span><b>'+esc(money(siteValue(site)))+'</b><span class="muted small">'+products+' products · '+batches.length+' batches</span></button>';
+        return '<button type="button" class="facility-stock-card" data-action="stock-facility" data-site="'+esc(site)+'" data-facility-type="'+esc(K.facilities[site].type)+'"><strong>'+esc(K.label(site))+'</strong><span class="muted small">Total stock value</span><b>'+esc(money(siteValue(site)))+'</b><span class="muted small">'+products+' products · '+batches.length+' batches</span></button>';
       }).join('')+'</div>');
     }
     const facilityRows=state.stock.filter(r=>r.site===stockSite).sort((a,b)=>(K.items[a.item].category||'Other medicines').localeCompare(K.items[b.item].category||'Other medicines')||K.items[a.item].name.localeCompare(K.items[b.item].name)||a.expiry.localeCompare(b.expiry));
-    const headers=['Item / size','Batch','Expiry','On hand','Available','Stock value','More details'];
-    const rowData=r=>[esc(K.items[r.item].name),esc(r.batch),esc(date(r.expiry)),quantity(r.qty,r.item),quantity(K.usable(state,r),r.item),
-      Number.isFinite(Number(r.unitCost))?esc(money(r.qty*Number(r.unitCost))):'—',
+    const headers=['Item / size','Batch','Expiry','On hand','Available','Cost / unit','Total item value','More details'];
+    const rowData=r=>{const itemValue=facilityRows.filter(row=>row.item===r.item).reduce((sum,row)=>sum+row.qty*(Number(row.unitCost)||0),0);return [esc(K.items[r.item].name),esc(r.batch),esc(date(r.expiry)),quantity(r.qty,r.item),quantity(K.usable(state,r),r.item),
+      Number.isFinite(Number(r.unitCost))?esc(money(r.unitCost)):'—','<strong>'+esc(money(itemValue))+'</strong><small class="muted">All batches</small>',
       '<details><summary>Batch details</summary><div class="small muted">Manufacturer: '+esc(r.manufacturer||'—')+' · Supplier: '+esc(r.supplier||'—')+' · Company: '+esc(r.company||'—')+
       '<br>Manufactured: '+(r.manufacturedOn?esc(date(r.manufacturedOn)):'—')+' · Unit cost: '+(Number.isFinite(Number(r.unitCost))?esc(money(r.unitCost)):'—')+
-      ' · Protected minimum: '+(K.floor(state,r.site,r.item)===null?'—':quantity(K.floor(state,r.site,r.item),r.item))+'</div></details>'];
-    const allRows=()=>table(['Category',...headers],facilityRows.map(r=>[esc(K.items[r.item].category||'Other medicines'),...rowData(r)]),'No batches are recorded at this facility.');
+      ' · Batch value: '+esc(money(r.qty*(Number(r.unitCost)||0)))+' · Protected minimum: '+(K.floor(state,r.site,r.item)===null?'—':quantity(K.floor(state,r.site,r.item),r.item))+'</div></details>'];};
+    const expiryStatus=r=>r.expiry<K.today()?'Expired':r.expiry<=K.offset(30)?'Near expiry':'In date';
+    const record=r=>({cells:rowData(r),category:K.items[r.item].category||'Other medicines',expiryStatus:expiryStatus(r),searchText:K.items[r.item].name+' '+r.batch+' '+r.manufacturer+' '+r.supplier});
+    const expiryFilter={label:'Expiry',options:['In date','Near expiry','Expired'],getValue:r=>r.expiryStatus};
+    const allRows=()=>table(['Category',...headers],facilityRows.map(r=>{const entry=record(r);return {cells:[esc(entry.category),...entry.cells],category:entry.category,expiryStatus:entry.expiryStatus,searchText:entry.searchText};}),'No batches are recorded at this facility.',{
+      searchLabel:'Search medicine, batch or supplier',selects:[{label:'Category',options:K.categories,getValue:r=>r.category},expiryFilter],
+      rowAttributes:r=>'data-search="'+esc(r.searchText)+'"'
+    });
     const grouped=[...new Set(facilityRows.map(r=>K.items[r.item].category||'Other medicines'))].map(category=>
-      section(category,table(headers,facilityRows.filter(r=>(K.items[r.item].category||'Other medicines')===category).map(rowData),'No products in this category.'))).join('');
+      section(category,table(headers,facilityRows.filter(r=>(K.items[r.item].category||'Other medicines')===category).map(record),'No products in this category.',{
+        searchLabel:'Search medicine or batch',selects:[expiryFilter],rowAttributes:r=>'data-search="'+esc(r.searchText)+'"'
+      }))).join('');
     return section(K.label(stockSite)+' · '+money(siteValue(stockSite)),
-      '<div class="actions stock-actions"><button type="button" class="button quiet" data-action="stock-back">← Back to facilities</button><button type="button" class="button '+(stockView==='category'?'primary':'')+'" data-action="stock-view" data-view="category" aria-pressed="'+(stockView==='category')+'">By category</button><button type="button" class="button '+(stockView==='all'?'primary':'')+'" data-action="stock-view" data-view="all" aria-pressed="'+(stockView==='all')+'">All items</button></div><p class="small muted">Product size is part of the item name. Counts use each product’s stock unit; values use recorded supply cost.</p>'+ 
+      '<div class="actions stock-actions"><button type="button" class="button quiet" data-action="stock-back">← Back to facilities</button><button type="button" class="button '+(stockView==='category'?'primary':'')+'" data-action="stock-view" data-view="category" aria-pressed="'+(stockView==='category')+'">By category</button><button type="button" class="button '+(stockView==='all'?'primary':'')+'" data-action="stock-view" data-view="all" aria-pressed="'+(stockView==='all')+'">All items</button></div><p class="small muted">Product size is part of the item name. Counts use each product’s stock unit; values use recorded supply cost.</p>'+
       (stockView==='all'?allRows():(grouped||'<p class="empty">No batches are recorded at this facility.</p>')));
+  }
+  function insightsScreen(){
+    const sites=Object.keys(K.facilities).filter(site=>K.canSeeSite(role,site));
+    const scope=new Set(sites),today=K.today(),cutoff=insightsDays==='all'?null:Date.now()-Number(insightsDays)*86400000;
+    const stock=state.stock.filter(row=>scope.has(row.site)),issues=state.dispersals.filter(record=>scope.has(record.site)&&(!cutoff||Date.parse(record.time)>=cutoff));
+    const valueOf=rows=>rows.reduce((sum,row)=>sum+row.qty*(Number.isFinite(Number(row.unitCost))?Number(row.unitCost):0),0);
+    const expired=stock.filter(row=>row.qty>0&&row.expiry<today),near=stock.filter(row=>row.qty>0&&row.expiry>=today&&row.expiry<=K.offset(30));
+    const issueCountBySite=new Map(sites.map(site=>[site,issues.filter(record=>record.site===site).length]));
+    const facilityMetrics=sites.map(site=>{
+      const rows=stock.filter(row=>row.site===site),siteExpired=rows.filter(row=>row.qty>0&&row.expiry<today),siteNear=rows.filter(row=>row.qty>0&&row.expiry>=today&&row.expiry<=K.offset(30));
+      return {site,value:valueOf(rows),issues:issueCountBySite.get(site)||0,expiredValue:valueOf(siteExpired),expiredQty:siteExpired.reduce((sum,row)=>sum+row.qty,0),nearValue:valueOf(siteNear)};
+    });
+    const issueTotals=new Map();
+    for(const record of issues)for(const row of record.rows){
+      const key=record.site+'|'+row.item,prior=issueTotals.get(key)||{site:record.site,item:row.item,qty:0,unit:K.items[row.item].unit};
+      prior.qty+=row.qty;issueTotals.set(key,prior);
+    }
+    const rankedIssues=[...issueTotals.values()].sort((a,b)=>b.qty-a.qty).slice(0,8);
+    const noMovement=stock.filter(row=>row.qty>0&&!issues.some(record=>record.site===row.site&&record.rows.some(line=>line.item===row.item)))
+      .reduce((map,row)=>{const key=row.site+'|'+row.item;if(!map.has(key))map.set(key,{site:row.site,item:row.item,qty:0,value:0});const entry=map.get(key);entry.qty+=row.qty;entry.value+=row.qty*(Number(row.unitCost)||0);return map;},new Map());
+    const issueWindow=insightsDays==='all'?'All recorded activity':'Last '+insightsDays+' days';
+    const chart=(title,entries,format)=>section(title,entries.length?'<div class="insight-chart">'+entries.map(entry=>{
+      const maximum=Math.max(...entries.map(row=>row.value),1),width=Math.max(entry.value?3:0,Math.round(entry.value/maximum*100));
+      return '<div class="chart-row"><span title="'+esc(entry.label)+'">'+esc(entry.label)+'</span><div class="chart-track"><i style="width:'+width+'%"></i></div><strong>'+esc(format(entry))+'</strong></div>';
+    }).join('')+'</div>':'<p class="empty">No records in this reporting window.</p>');
+    const facilityRows=facilityMetrics.sort((a,b)=>b.issues-a.issues).map(row=>[
+      esc(K.label(row.site)),String(row.issues),esc(money(row.value)),esc(money(row.nearValue)),esc(money(row.expiredValue))
+    ]);
+    const salesRows=rankedIssues.map(row=>[esc(K.items[row.item].name),esc(K.label(row.site)),quantity(row.qty,row.item)]);
+    const expiredRows=expired.sort((a,b)=>a.expiry.localeCompare(b.expiry)).map(row=>[
+      esc(K.items[row.item].name),esc(K.label(row.site)),esc(row.batch),quantity(row.qty,row.item),esc(date(row.expiry)),esc(money(row.qty*(Number(row.unitCost)||0)))
+    ]);
+    const slowRows=[...noMovement.values()].sort((a,b)=>b.value-a.value).slice(0,20).map(row=>[
+      esc(K.items[row.item].name),esc(K.label(row.site)),quantity(row.qty,row.item),esc(money(row.value))
+    ]);
+    return '<section class="section"><div class="row between"><div><h2>Reporting window</h2><p class="small muted">Compare free-issue activity with current stock and expiry risk.</p></div><label>Period<select data-insights-period><option value="30" '+(insightsDays==='30'?'selected':'')+'>Last 30 days</option><option value="90" '+(insightsDays==='90'?'selected':'')+'>Last 90 days</option><option value="365" '+(insightsDays==='365'?'selected':'')+'>Last 12 months</option><option value="all" '+(insightsDays==='all'?'selected':'')+'>All recorded activity</option></select></label></div></section>'+
+      '<div class="insight-metrics"><article><span>Current stock value</span><strong>'+esc(money(valueOf(stock)))+'</strong><small>All visible facilities</small></article><article><span>Free-issue records</span><strong>'+issues.length.toLocaleString('en-IN')+'</strong><small>'+esc(issueWindow)+'</small></article><article><span>Near-expiry stock value</span><strong>'+esc(money(valueOf(near)))+'</strong><small>Expiry within 30 days</small></article><article><span>Expired stock still on hand</span><strong>'+esc(money(valueOf(expired)))+'</strong><small>'+expired.length+' batches · confirm write-off separately</small></article></div>'+
+      chart('Free-issue activity by facility',facilityMetrics.map(row=>({label:K.label(row.site),value:row.issues})),row=>row.value+' records')+
+      chart('Most issued medicine and facility',rankedIssues.map(row=>({label:K.items[row.item].name+' · '+K.label(row.site),value:row.qty,unit:row.unit})),row=>Number(row.value).toLocaleString('en-IN')+' '+row.unit)+
+      section('Facility stock handling',table(['Facility','Issue records','Current stock value','Near expiry value','Expired on-hand value'],facilityRows,'No facility records.'))+
+      section('Medicine and facility issue detail',table(['Medicine','Facility','Quantity issued'],salesRows,'No issues found in '+issueWindow+'.',{searchLabel:'Search medicine or facility'}))+
+      section('Expired stock still on hand',table(['Medicine','Facility','Batch','On hand','Expiry','Recorded cost'],expiredRows,'No expired on-hand stock in the visible facilities.'))+
+      section('Current stock with no recorded issue in this period',table(['Medicine','Facility','On hand','Recorded stock value'],slowRows,'All stocked products have recorded issues in '+issueWindow+'.'))+
+      '<p class="small muted">Use these as review cues: low issue counts may reflect demand, recording gaps, or facility workload. “Expired on-hand value” estimates recorded supply cost; actual wastage requires a write-off record. Product quantities use their own stock units and are not directly comparable across different medicines.</p>';
   }
   function hierarchyScreen() {
     const makeNode=site=>{
@@ -174,7 +273,7 @@
       return '<li><span class="tree-node"><strong>'+esc(K.label(site))+'</strong><span class="muted small">'+esc(K.facilities[site].type)+'</span></span>'+
         (children.length?'<ul>'+children.map(makeNode).join('')+'</ul>':'')+'</li>';
     };
-    return section('Your facility and children','<p class="small muted">This view starts at your assigned facility and only expands downward. It does not show parent facilities or sibling branches.</p>'+ 
+    return section('Your facility and children','<p class="small muted">This view starts at your assigned facility and only expands downward. It does not show parent facilities or sibling branches.</p>'+
       '<ul class="facility-tree">'+makeNode(own())+'</ul>');
   }
   function requestsScreen() {
@@ -202,15 +301,31 @@
         [esc(moment(h.time)),esc(h.detail),esc(h.staff)]),'No receipts recorded.'));
   }
   function dispenseScreen() {
-    return section('New free issue','<form data-form="dispense"><div class="fields"><label>Patient name<input name="patient" required maxlength="100" autocomplete="off"></label>'+
+    const selected=patients.find(patient=>patient.id===selectedPatientId);
+    return section('New free issue','<form data-form="dispense"><input type="hidden" name="patientId" value="'+esc(selected?.id||'')+'"><div class="fields"><label>Find returning patient<input name="patientSearch" type="search" list="patient-options" placeholder="Start typing a patient name…" autocomplete="off"><datalist id="patient-options">'+patients.map(patient=>'<option value="'+esc(patientDisplay(patient))+'"></option>').join('')+'</datalist></label>'+button('Clear / new patient','clear-patient','','quiet')+
+      '<label>Patient name<input name="patient" required maxlength="100" autocomplete="off" value="'+esc(selected?.name||'')+'"></label>'+
       '<label>Aadhaar number <small>Demo field · use fictional data</small><input name="aadhaar" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" placeholder="12-digit number"></label>'+
-      '<label>Phone <small>Optional</small><input name="phone" type="tel" maxlength="30" autocomplete="off"></label>'+
-      '<label>Address <small>Optional</small><input name="address" maxlength="180" autocomplete="off"></label></div>'+
+      '<label>Phone <small>Optional</small><input name="phone" type="tel" maxlength="30" autocomplete="off" value="'+esc(selected?.phone||'')+'"></label>'+
+      '<label>Address <small>Optional</small><input name="address" maxlength="180" autocomplete="off" value="'+esc(selected?.address||'')+'"></label></div>'+
       '<div class="form-table" id="dispense-rows">'+rowForm('dispense')+'</div><div class="actions">'+button('Add item or batch','add-row','data-kind="dispense"')+
-      '<button class="button primary" type="submit">Confirm free issue</button></div><p class="small muted" style="margin-top:11px">Use sample details only. The time of issue is recorded in IST.</p></form>')+
-      section('Dispensing history',table(['Time (IST)','Patient','Items issued'],state.dispersals.filter(d=>d.site===own()).map(d=>[
-        esc(moment(d.time)),esc(d.patient.name),d.rows.map(r=>'<div>'+esc(K.items[r.item].name)+' · '+quantity(r.qty,r.item)+' · '+esc(r.batch)+' · Exp '+esc(date(r.expiry))+'</div>').join('')
-      ]),'No free issues recorded.'));
+      '<button class="button primary" type="submit">Confirm free issue</button></div><p class="small muted" style="margin-top:11px">Use fictional details only. Saved patient profiles are shared only within this browser demo and are never shared between devices. Full Aadhaar numbers are not saved. The issue time is recorded in IST.</p></form>')+
+      '<p class="small muted">Need to add a patient before dispensing? <button type="button" class="text-button" data-action="go" data-page="patients">Open the patient directory</button></p>';
+  }
+  function patientsScreen(){
+    const register=K.canCounter(role)?section('Register a patient','<form data-form="patient" class="fields"><label>Patient name<input name="name" required maxlength="100" autocomplete="off"></label><label>Phone <small>Optional</small><input name="phone" type="tel" maxlength="30" autocomplete="off"></label><label>Address <small>Optional</small><input name="address" maxlength="180" autocomplete="off"></label><div><button class="button primary" type="submit">Save patient</button></div></form>'):'';
+    const rows=patients.map(patient=>[esc(patient.name),esc(patient.phone||'—'),esc(patient.address||'—'),esc(moment(patient.updatedAt)),
+      pages().includes('dispense')?button('Use at counter','use-patient','data-patient="'+esc(patient.id)+'"','quiet'):'<span class="muted">Profile available</span>']);
+    return register+section('Shared patient directory',
+      '<p class="small muted">Search profiles across the demo’s simulated facilities. This directory is saved in this browser only. Do not enter real patient data. Production access must be authenticated and audited.</p>'+
+      table(['Patient','Phone','Address','Last updated',''],rows,'No patients registered yet.',{searchLabel:'Search patients by name, phone or address'}));
+  }
+  function dispensingHistoryScreen(){
+    const records=state.dispersals.filter(d=>d.site===own());
+    const rows=records.map(record=>{
+      const person=patients.find(patient=>patient.id===record.patientId);
+      return [esc(moment(record.time)),esc(person?.name||record.patient.name),record.rows.map(row=>'<div>'+esc(K.items[row.item].name)+' · '+quantity(row.qty,row.item)+' · '+esc(row.batch)+' · Exp '+esc(date(row.expiry))+'</div>').join('')];
+    });
+    return section('Dispensing history',table(['Time (IST)','Patient','Items issued'],rows,'No free issues recorded.',{searchLabel:'Search patient, medicine or batch'}));
   }
   function lineDetails(req,line) {
     const keys=reqKeys(req,line);
@@ -238,7 +353,7 @@
         const opts=childRows.map(row=>'<option value="'+esc(row.site+'|'+row.batch)+'" data-cap="'+Math.min(K.transferable(state,row),K.uncovered(state,line))+'">'+
           esc(K.label(row.site)+' · '+row.batch+' · up to '+Math.min(K.transferable(state,row),K.uncovered(state,line))+' '+K.items[row.item].unit)+'</option>').join('');
         controls+='<form data-form="supply" '+keys+' style="margin-top:12px"><div class="fields"><label>Ask a child HWC to supply<select name="source">'+opts+
-          '</select></label><label>Quantity<input name="qty" type="number" min="1" step="1" max="'+Math.min(K.transferable(state,childRows[0]),K.uncovered(state,line))+'" required></label>'+ 
+          '</select></label><label>Quantity<input name="qty" type="number" min="1" step="1" max="'+Math.min(K.transferable(state,childRows[0]),K.uncovered(state,line))+'" required></label>'+
           '<div><button class="button primary" type="submit">Send supply request</button></div></div><p class="small muted">The supplying HWC approves and dispatches to this UPHC/RPHC. The store receives it here, then dispatches it onward to the requesting HWC.</p></form>';
       }
       controls+='<div class="actions" style="margin-top:10px">'+button(line.queue==='cds'?'Refer to officer approval':'Forward remaining shortage','escalate',keys,'')+'</div>';
@@ -257,27 +372,25 @@
     const available=state.requests.filter(req=>K.canSeeSite(role,req.site));
     const active=available.find(req=>req.id===openRequest);
     if(active){
-      const detail=section('Order '+active.id,'<div class="stack"><p class="muted small"><strong>Placed:</strong> '+esc(moment(active.time))+'</p>'+ 
+      const detail=section('Order '+active.id,'<div class="stack"><p class="muted small"><strong>Placed:</strong> '+esc(moment(active.time))+'</p>'+
         '<p class="muted small"><strong>Requested by:</strong> '+esc(active.requestedBy||K.label(active.site))+' · Deliver to '+esc(K.label(active.destination||active.site))+'</p></div>'+table(
       ['Item','Requested','Received','Reserved / in transit','Remaining','Decision','Approval and sourcing'],active.lines.map(line=>lineDetails(active,line)),'This order has no item lines.'));
       return detail+'<div class="actions" style="margin-bottom:16px">'+button('Back to orders','close-order','','quiet')+'</div>';
     }
     const demand=K.consolidationDemand(state,role);
     const upstreamOrders=state.requests.filter(req=>req.site===own()&&req.orderType==='consolidated');
-    const upstreamRegister=upstreamOrders.length?section('My consolidated upstream orders',table(['Order ID','Placed (IST)','Items and accepted quantities','Approval',''],upstreamOrders.map(req=>[
+    const upstreamRegister=upstreamOrders.length?section('My consolidated upstream orders',table(['Order ID','Placed (IST)','Items and accepted quantities','Approval',''],upstreamOrders.map(req=>({cells:[
       esc(req.id),esc(moment(req.time)),req.lines.map(l=>esc(K.items[l.item].name)+' · ordered '+quantity(l.qty,l.item)+' · received '+quantity(l.received,l.item)).join('<br>'),badge(K.requestStatus(req)),
-      button('Open upstream order','open-order','data-open-request="'+req.id+'"','quiet')
-    ]),'No consolidated upstream orders yet.')):'';
+      button('Open upstream order','open-order','data-open-request="'+req.id+'"','quiet')],status:K.requestStatus(req)})),'No consolidated upstream orders yet.',{searchLabel:'Search order or product',selects:[{label:'Approval status',options:['Pending','Approved','Rejected','Mixed decision'],getValue:r=>r.status}]})) : '';
     const consolidate=demand.length?section('Create a consolidated upstream order',
-      '<p class="small muted">These totals combine unbatched requests from facilities directly below you. Adjust quantities, remove a line by setting it to zero, or add a catalogue medicine to this order. The shipment is received into '+esc(K.label(own()))+' before you allocate stock to child requests.</p>'+ 
+      '<p class="small muted">These totals combine unbatched requests from facilities directly below you. Adjust quantities, remove a line by setting it to zero, or add a catalogue medicine to this order. The shipment is received into '+esc(K.label(own()))+' before you allocate stock to child requests.</p>'+
       '<form data-form="consolidate"><div class="table-wrap"><table><thead><tr><th>Item</th><th>Pending below</th><th>Order quantity ('+esc('item unit')+')</th><th>Included requests</th></tr></thead><tbody>'+demand.map(row=>
         '<tr class="consolidation-line" data-item="'+esc(row.item)+'"><td>'+esc(K.items[row.item].name)+'</td><td>'+quantity(row.qty,row.item)+'</td><td><input aria-label="Order quantity · '+esc(K.items[row.item].name)+'" name="qty" type="number" min="0" step="any" value="'+row.qty+'"></td><td><details><summary>'+row.sourceLines.length+' included requests</summary>'+row.sourceLines.map(source=>'<div class="small muted">'+esc(source.requestId)+' · '+esc(source.requestedBy)+' · '+quantity(source.qty,row.item)+'</div>').join('')+'</details></td></tr>').join('')+
       '</tbody></table></div><div id="consolidate-rows" class="form-table"></div><div class="actions" style="margin-top:12px">'+button('Add medicine','add-row','data-kind="consolidate"')+'<button class="button primary" type="submit">Create upstream order</button></div></form>'):'';
-    const rows=available.filter(req=>req.site!==own()).map(req=>[
-      esc(req.id),esc(req.requestedBy||K.label(req.site)),esc(moment(req.time)),
-      button('Open order','open-order','data-open-request="'+req.id+'"','quiet')
-    ]);
-    return upstreamRegister+consolidate+section('Child orders awaiting your review or action',table(['Order ID','Requested by','Placed (IST)',''],rows,'No visible child requests at this desk.'));
+    const rows=available.filter(req=>req.site!==own()).map(req=>({cells:[
+      esc(req.id),esc(req.requestedBy||K.label(req.site)),esc(moment(req.time)),badge(K.requestStatus(req)),
+      button('Open order','open-order','data-open-request="'+req.id+'"','quiet')],status:K.requestStatus(req)}));
+    return upstreamRegister+consolidate+section('Child orders awaiting your review or action',table(['Order ID','Requested by','Placed (IST)','Status',''],rows,'No visible child requests at this desk.',{searchLabel:'Search order or requester',selects:[{label:'Status',options:['Pending','Approved','Rejected','Mixed decision'],getValue:r=>r.status}]}));
   }
   function transfersScreen() {
     const transfers=manageable();
@@ -287,56 +400,54 @@
       if (t.status==='Reserved'||t.status==='Staged') action=button(t.status==='Staged'?'Dispatch next leg':'Confirm dispatch','dispatch',attr,'primary');
       if (t.status==='In transit'&&!K.readyToReceive(t)) action=button('Receive at '+K.label(t.path[t.leg+1]),'stage',attr);
       if (K.readyToReceive(t)) action=t.received>0?button('Resolve as short','loss',attr):'<span class="muted small">Receiving facility acts next</span>';
-      return [esc(t.id),esc(K.items[t.item].name)+'<br><small>'+esc(t.batch)+'</small>',esc(t.path.map(K.label).join(' → ')),
-        quantity(t.qty,t.item),badge(t.status),action];
-    }),'No transfers in this branch.'));
+      return {cells:[esc(t.id),esc(K.items[t.item].name)+'<br><small>'+esc(t.batch)+'</small>',esc(t.path.map(K.label).join(' → ')),
+        quantity(t.qty,t.item),badge(t.status),action],status:t.status};
+    }),'No transfers in this branch.',{searchLabel:'Search transfer, item, batch or facility',selects:[{label:'Transfer status',options:['Reserved','Staged','In transit','Received','Closed short'],getValue:r=>r.status}]}));
   }
   function ordersScreen() {
     const rows=state.transfers.filter(t=>K.canSeeSite(role,t.source)||K.canSeeSite(role,t.dest));
-    return section('Order and stock update register',table(['Order / transfer','Item','Batch / expiry','Source → destination','Sent','Received','Status'],rows.map(t=>[
+    return section('Order and stock update register',table(['Order / transfer','Item','Batch / expiry','Source → destination','Sent','Received','Status'],rows.map(t=>({cells:[
       esc(t.req+' / '+t.id),esc(K.items[t.item].name),esc(t.batch+' · '+date(t.expiry)),esc(K.label(t.source)+' → '+K.label(t.dest)),
-      quantity(t.qty,t.item),quantity(t.received,t.item),badge(t.status)
-    ]),'No shipment updates are available to this role.'));
+      quantity(t.qty,t.item),quantity(t.received,t.item),badge(t.status)],status:t.status})),'No shipment updates are available to this role.',{searchLabel:'Search order, product, batch or facility',selects:[{label:'Status',options:['Reserved','Staged','In transit','Received','Closed short'],getValue:r=>r.status}]}));
   }
   function supplyScreen() {
     const pending=(state.supplyRequests||[]).filter(s=>s.source===own());
-    return section('Requests to this HWC',table(['Supply request','Original request','Destination','Item / batch','Quantity','Status','Decision'],pending.map(s=>[
+    return section('Requests to this HWC',table(['Supply request','Original request','Destination','Item / batch','Quantity','Status','Decision'],pending.map(s=>({cells:[
       esc(s.id),esc(s.req),esc(K.label(s.dest)),esc(K.items[s.item].name+' · '+s.batch),quantity(s.qty,s.item),badge(s.status),
       s.status==='Pending'?button('Approve','supply-decision','data-supply="'+s.id+'" data-decision="yes"','primary')+' '+button('Reject','supply-decision','data-supply="'+s.id+'" data-decision="no"','danger'):
-        s.transfer?'Open Transfers to dispatch':'—'
-    ]),'No supply requests are waiting at this HWC.'));
+        s.transfer?'Open Transfers to dispatch':'—'],status:s.status})),'No supply requests are waiting at this HWC.',{searchLabel:'Search request, item or destination',selects:[{label:'Status',options:['Pending','Approved','Rejected'],getValue:r=>r.status}]}));
   }
   function intakeScreen() {
     return section('Add medicine to CDS catalogue','<p class="small muted">Only CDS can create catalogue products. Enter the product size, category, and unit used for stock counts.</p><form data-form="add-item" class="fields" style="margin-top:12px">'+
-      '<label>Medicine / product name<input name="name" required maxlength="80"></label><label>Product size<input name="size" required maxlength="40" placeholder="e.g. 20 mL, 500 mg, 50 tablets/strip"></label>'+ 
-      '<label>Category<select name="category" required>'+K.categories.map(category=>'<option value="'+esc(category)+'">'+esc(category)+'</option>').join('')+'</select></label><label>Count unit<input name="unit" required maxlength="24" placeholder="e.g. units, strips, vials"></label><label>Tablets per strip <small>Optional</small><input name="perPack" type="number" step="1" min="1" placeholder="e.g. 50"></label>'+ 
+      '<label>Medicine / product name<input name="name" required maxlength="80"></label><label>Product size<input name="size" required maxlength="40" placeholder="e.g. 20 mL, 500 mg, 50 tablets/strip"></label>'+
+      '<label>Category<select name="category" required>'+K.categories.map(category=>'<option value="'+esc(category)+'">'+esc(category)+'</option>').join('')+'</select></label><label>Count unit<input name="unit" required maxlength="24" placeholder="e.g. units, strips, vials"></label><label>Tablets per strip <small>Optional</small><input name="perPack" type="number" step="1" min="1" placeholder="e.g. 50"></label>'+
       '<div><button class="button primary" type="submit">Add medicine</button></div></form>')+
       section('CDS batch goods receipt','<p class="small muted">Capture the received batch and supplier details. There is no selling price; this records supply cost only.</p><form data-form="intake"><div class="fields">'+
       searchableSelect('item','Catalogue medicine',itemOptions(),'Select medicine')+
-      '<label>Batch number<input name="batch" required maxlength="40"></label><label>Manufacturer<input name="manufacturer" required maxlength="100"></label>'+ 
-      '<label>Supplier<input name="supplier" required maxlength="100"></label><label>Company<input name="company" required maxlength="100"></label>'+ 
-      '<label>Manufacturing date<input name="manufacturedOn" type="date" max="'+K.today()+'" required></label><label>Expiry date<input name="expiry" type="date" min="'+K.today()+'" required></label>'+ 
-      '<label>Accepted quantity<input type="number" name="qty" step="any" min="0.0001" required></label><label>Supply cost per unit (₹)<input type="number" name="unitCost" step="0.01" min="0" required></label></div>'+ 
+      '<label>Batch number<input name="batch" required maxlength="40"></label><label>Manufacturer<input name="manufacturer" required maxlength="100"></label>'+
+      '<label>Supplier<input name="supplier" required maxlength="100"></label><label>Company<input name="company" required maxlength="100"></label>'+
+      '<label>Manufacturing date<input name="manufacturedOn" type="date" max="'+K.today()+'" required></label><label>Expiry date<input name="expiry" type="date" min="'+K.today()+'" required></label>'+
+      '<label>Accepted quantity<input type="number" name="qty" step="any" min="0.0001" required></label><label>Supply cost per unit (₹)<input type="number" name="unitCost" step="0.01" min="0" required></label></div>'+
       '<div class="actions" style="margin-top:12px"><button type="submit" class="button primary">Post goods receipt</button></div></form>')+
       section('Goods receipt history',table(['When (IST)','Batch and receipt details'],state.history.filter(h=>h.kind==='CDS goods receipt').map(h=>[esc(moment(h.time)),esc(h.detail)]),'No external receipts recorded.'));
   }
   function alertsScreen() {
     const active=K.alerts(state,role);
     const delivery=['supervisor','reader'].includes(K.roles[role].kind);
-    return section('Current stock alerts',table(['Alert','Facility','Item','Details','Notification'],active.map(x=>[
+    return section('Current stock alerts',table(['Alert','Facility','Item','Details','Notification'],active.map(x=>({cells:[
       badge(x.title),esc(K.label(x.site)),esc(K.items[x.item].name),esc(x.detail),(delivery?'Dashboard · Email preview':'Dashboard')
-    ]),'No active alerts in your scope.')+(delivery?'<p class="small muted" style="margin-top:12px">Email is previewed in this demo. Messages are not sent.</p>':''));
+    ],type:x.title})),'No active alerts in your scope.',{searchLabel:'Search facility, medicine or batch',selects:[{label:'Alert type',options:['Low stock','Near expiry','Expired'],getValue:r=>r.type}]}))+(delivery?'<p class="small muted" style="margin-top:12px">Email is previewed in this demo. Messages are not sent.</p>':'');
   }
   function historyScreen() {
     const rows=state.history.filter(h=>K.canSeeSite(role,h.site)&&
       (K.roles[role].kind==='supervisor'||K.roles[role].kind==='officer'||['Request submitted','Stock received','Free issue confirmed'].includes(h.kind))&&
       (!Object.values(K.officers).includes(h.staff)||K.chain.findIndex(key=>K.label(key)===h.staff)<=officerRank(role)));
-    return section('Activity history',table(['When (IST)','Facility','Action','Reference','Recorded by'],rows.map(h=>[
-      esc(moment(h.time)),esc(K.label(h.site)),esc(h.kind),esc(h.detail),esc(h.staff)
-    ]),'No activity recorded for this role.'));
+    return section('Activity history',table(['When (IST)','Facility','Action','Reference','Recorded by'],rows.map(h=>({cells:[
+      esc(moment(h.time)),esc(K.label(h.site)),esc(h.kind),esc(h.detail),esc(h.staff)],action:h.kind})),'No activity recorded for this role.',{searchLabel:'Search activity, reference or facility',selects:[{label:'Action',options:[...new Set(rows.map(h=>h.kind))].sort(),getValue:r=>r.action}]}));
   }
-  const screens={home:homeScreen,stock:stockScreen,hierarchy:hierarchyScreen,requests:requestsScreen,receive:receiveScreen,dispense:dispenseScreen,
-    approvals:approvalsScreen,transfers:transfersScreen,supply:supplyScreen,orders:ordersScreen,intake:intakeScreen,alerts:alertsScreen,history:historyScreen};
+  const screens={home:homeScreen,stock:stockScreen,insights:insightsScreen,hierarchy:hierarchyScreen,requests:requestsScreen,receive:receiveScreen,
+    dispense:dispenseScreen,dispensingHistory:dispensingHistoryScreen,patients:patientsScreen,approvals:approvalsScreen,transfers:transfersScreen,
+    supply:supplyScreen,orders:ordersScreen,intake:intakeScreen,alerts:alertsScreen,history:historyScreen};
 
   const optionsFor = (ids) => ids.map(id=>'<option value="'+id+'">'+esc(K.roleLabel(id))+'</option>').join('');
   roleSelect.innerHTML='<optgroup label="HWC counters">'+optionsFor(['a','b','c','d','e','f','aread'])+
@@ -353,6 +464,16 @@
     if(action==='stock-facility'){stockSite=trigger.dataset.site;stockView='category';render();return;}
     if(action==='stock-back'){stockSite='';render();return;}
     if(action==='stock-view'){stockView=trigger.dataset.view==='all'?'all':'category';render();return;}
+    if(action==='clear-list-filters'){
+      const scope=trigger.closest('.section');scope.querySelectorAll('[data-table-search]').forEach(input=>input.value='');
+      scope.querySelectorAll('[data-table-filter]').forEach(select=>select.value='');applyTableFilters(scope);return;
+    }
+    if(action==='use-patient'){selectedPatientId=trigger.dataset.patient;tab='dispense';render();return;}
+    if(action==='clear-patient'){
+      selectedPatientId='';const form=main.querySelector('form[data-form="dispense"]');
+      if(form){form.elements.patientId.value='';form.elements.patientSearch.value='';form.elements.patient.value='';form.elements.aadhaar.value='';form.elements.phone.value='';form.elements.address.value='';form.elements.patient.focus();}
+      return;
+    }
     if(action==='add-row'){
       const context=document.querySelector('#'+kind+'-rows');
       context.insertAdjacentHTML('beforeend',rowForm(kind));
@@ -390,6 +511,15 @@
   document.addEventListener('change',event=>{
     const elem=event.target;
     if(elem.id==='stock-site'){stockSite=elem.value;render();return;}
+    if(elem.matches('[data-table-filter]')){applyTableFilters(elem.closest('.section'));return;}
+    if(elem.matches('[data-facility-type]')){applyFacilityFilters();return;}
+    if(elem.matches('[data-insights-period]')){insightsDays=elem.value;render();return;}
+    if(elem.name==='patientSearch'){
+      const person=patients.find(patient=>patientDisplay(patient)===elem.value),form=elem.form;
+      selectedPatientId=person?.id||'';form.elements.patientId.value=person?.id||'';
+      if(person){form.elements.patient.value=person.name;form.elements.phone.value=person.phone;form.elements.address.value=person.address;form.elements.aadhaar.value='';}
+      return;
+    }
     if(elem.name==='source'&&elem.form?.dataset.form==='allocate'){
       elem.form.elements.qty.max=elem.selectedOptions[0].dataset.cap;
     }
@@ -401,13 +531,20 @@
     const data=new FormData(form);
     const val=key=>String(data.get(key)||'');
     const kind=form.dataset.form;
+    if(kind==='patient'){
+      try{const profile=savePatientProfile({id:localId(),name:val('name'),phone:val('phone'),address:val('address')});selectedPatientId=profile.id;render();notify('Patient saved in this browser’s shared demo directory.');}
+      catch(error){notify(error.message,true);}return;
+    }
     if(kind==='request'||kind==='dispense'){
       const rows=[...form.querySelectorAll('.form-line')].map(row=>{
         const [item,batch]=row.querySelector('select').value.split('|');
         return {item,batch,qty:row.querySelector('input[name="qty"]').value};
       });
       if(kind==='request')transact(draft=>K.createRequest(draft,role,rows,val('reason'),val('destination')||own()),'Stock request submitted.');
-      else transact(draft=>K.dispense(draft,role,{name:val('patient').trim(),aadhaar:val('aadhaar'),phone:val('phone'),address:val('address')},rows),'Free issue posted to the stock register.');
+      else {
+        const profile={id:val('patientId')||localId(),name:val('patient').trim(),phone:val('phone'),address:val('address')};
+        transact(draft=>K.dispense(draft,role,{...profile,aadhaar:val('aadhaar')},rows),'Free issue posted and patient profile saved.',()=>{savePatientProfile(profile);selectedPatientId=profile.id;});
+      }
     }
     if(kind==='consolidate')transact(draft=>{
       const entries=[...form.querySelectorAll('.consolidation-line')].map(row=>({item:row.dataset.item,qty:row.querySelector('input[name="qty"]').value}))
@@ -429,7 +566,15 @@
     if(kind==='add-item')transact(draft=>K.addItem(draft,role,{name:val('name'),size:val('size'),unit:val('unit'),category:val('category'),perPack:val('perPack')}),'Medicine added to CDS catalogue.');
   });
   main.addEventListener('input',event=>{
-    const input=event.target.closest('.search-pick');
+    const target=event.target;
+    if(target.matches('[data-table-search]')){applyTableFilters(target.closest('.section'));return;}
+    if(target.matches('[data-facility-search]')){applyFacilityFilters();return;}
+    if(target.name==='patientSearch'){
+      const person=patients.find(patient=>patientDisplay(patient)===target.value);
+      if(!person){selectedPatientId='';target.form.elements.patientId.value='';}
+      return;
+    }
+    const input=target.closest('.search-pick');
     if(!input)return;
     const select=input.parentElement.querySelector('select');
     const needle=input.value.trim().toLocaleLowerCase();
