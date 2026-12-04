@@ -84,21 +84,38 @@ html[data-theme="dark"] button:focus-visible,html[data-theme="dark"] input:focus
 .header-tools{display:flex;align-items:center;gap:12px}
 .theme-toggle{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 11px;border:1px solid #68818a;border-radius:8px;background:transparent;color:#fff;font-weight:600;white-space:nowrap}
 .theme-toggle:hover{background:#294553}
+.auth-gate{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#e4f2ec 0%,var(--page) 58%)}
+.auth-card{width:min(100%,460px);background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:clamp(24px,5vw,38px);box-shadow:0 24px 70px #153b3612}
+.auth-brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}.auth-brand .mark{background:#d8eee4}.auth-brand small{display:block;margin-top:3px;color:var(--muted);font-size:13px}.auth-card h1{font-size:30px;letter-spacing:-.03em}.auth-card p{margin-top:8px;color:var(--muted)}.auth-form{display:grid;gap:15px;margin-top:24px}.auth-form .button{width:100%;padding:12px}.auth-links{display:flex;justify-content:space-between;gap:10px;margin-top:17px}.auth-link{border:0;background:none;color:var(--accent);padding:5px 0;text-decoration:underline;text-underline-offset:3px}.auth-message{min-height:22px;margin-top:12px;color:var(--red);font-size:14px}.auth-foot{font-size:13px;color:var(--muted);margin-top:24px}.account-user{display:flex;align-items:center;gap:10px;color:#d4e4e3}.account-user[hidden]{display:none!important}
 [hidden]{display:none!important}
 @media(max-width:850px){#layout{grid-template-columns:164px minmax(0,1fr)}.split{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.hero .actions{justify-content:start}}
 @media(max-width:600px){header{align-items:start;flex-direction:column;gap:11px;padding:12px 15px}.header-tools{width:100%;justify-content:space-between}.role-switch{width:auto;flex:1}.role-switch select{flex:1}.theme-toggle{padding:8px 10px}#layout{display:block}aside{padding:7px 13px;border-right:0;border-bottom:1px solid var(--line)}nav{display:flex;overflow:auto;gap:3px;padding:3px 0}nav button{width:auto;white-space:nowrap;padding:8px;font-size:14px}.side-title{display:none}main{padding:17px 14px}.section{padding:15px}.form-line,.dispense-line{grid-template-columns:1fr minmax(70px,.5fr);gap:6px}.form-line button{grid-column:1/-1;justify-self:start;padding:5px 8px}.page-head{align-items:start;flex-direction:column}.table-wrap{margin-right:-8px}.table-filters{grid-template-columns:1fr}.chart-row{grid-template-columns:minmax(94px,1fr) minmax(70px,1.2fr) auto;gap:7px}.chart-row>span,.chart-row>strong{font-size:12px}}
 </style>
 <header>
   <div class="brand"><div class="mark" aria-hidden="true">+</div><div><strong>KDMC Store Management</strong><small>Government pharmacy inventory</small></div></div>
-  <div class="header-tools"><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false"><span aria-hidden="true">☾</span><span>Dark mode</span></button><label class="role-switch" for="role"><span>Demo role</span><select id="role"></select></label></div>
+  <div class="header-tools"><button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false"><span aria-hidden="true">☾</span><span>Dark mode</span></button><label class="role-switch" for="role"><span>Demo role</span><select id="role"></select></label><div id="account-control" class="account-user" hidden><span id="account-label"></span><button type="button" class="theme-toggle" data-auth-action="signout">Sign out</button></div></div>
 </header>
 <div class="demo-notice" role="note"><strong>Public demo only.</strong> Sample data and patient profiles stay in this browser; roles are simulated, not authenticated. Use fictional patient details. Full Aadhaar numbers are never saved; only the last three digits are retained. Patient-profile encryption is planned for Phase 2 and is not implemented here. This is not a live KDMC service.</div>
+<div id="auth-data-notice" class="demo-notice" role="note" hidden><strong>Authenticated demo.</strong> Your sign-in and facility assignment are verified. Inventory, patient, request, and transfer records shown here remain fictional browser-local sample data.</div>
+<section id="auth-gate" class="auth-gate" hidden aria-labelledby="auth-title">
+  <div class="auth-card"><div class="auth-brand"><div class="mark" aria-hidden="true">+</div><div><strong>KDMC Store Management</strong><small>Government pharmacy inventory</small></div></div>
+    <div class="eyebrow">Secure facility access</div><h1 id="auth-title">Sign in to your workspace</h1><p>Use the email address assigned to your facility account.</p>
+    <form id="auth-form" class="auth-form"><label>Work email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary" type="submit">Sign in</button></form>
+    <form id="password-update-form" class="auth-form" hidden><label>New password<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><label>Confirm new password<input name="confirm" type="password" minlength="12" autocomplete="new-password" required></label><button class="button primary" type="submit">Set password</button></form>
+    <div class="auth-links"><button id="reset-password" class="auth-link" type="button">Forgot password?</button></div><p id="auth-message" class="auth-message" role="status" aria-live="polite"></p>
+    <p class="auth-foot">Accounts are created by an authorized administrator. Public self-registration is disabled.</p>
+  </div>
+</section>
 <div id="layout">
   <aside><div class="side-title" id="scope"></div><nav aria-label="Store workspace" id="nav"></nav></aside>
   <main id="main" aria-label="Workspace"></main>
 </div>
 <footer class="app-credit">Coded by Gandhar</footer>
 <div id="flash" role="status" hidden></div>
+<script>
+/* AUTH CONFIG */
+/* AUTH CLIENT */
+</script>
 <script>
 /* CORE */
 </script>

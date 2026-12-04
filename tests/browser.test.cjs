@@ -5,9 +5,9 @@ const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 
 const demoUrl=pathToFileURL(path.resolve(__dirname,'../public/index.html')).href;
-async function withPage(fn) {
+async function withPage(fn,initScript) {
   const browser=await chromium.launch({headless:true,args:['--disable-background-networking']});
-  try { const context=await browser.newContext(); const page=await context.newPage(); const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  try { const context=await browser.newContext(); const page=await context.newPage();if(initScript)await page.addInitScript(initScript); const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(demoUrl); await fn(page,errors);
   } finally { await browser.close(); }
 }
@@ -36,6 +36,78 @@ async function deliverConsolidatedOrder(page,reviewer='kds'){
 }
 
 describe('browser workflows',()=>{
+  it('requires an assigned account and hides the demo role switcher when authentication is configured',async()=>withPage(async(page,errors)=>{
+    await page.getByRole('heading',{name:'Sign in to your workspace'}).waitFor();
+    assert.equal(await page.locator('#auth-gate').isVisible(),true);
+    assert.equal(await page.locator('#layout').isVisible(),false);
+    assert.equal(await page.locator('.role-switch').isVisible(),false);
+    assert.equal(await page.getByRole('button',{name:'Sign up'}).count(),0);
+    assert.ok(await page.getByLabel('Work email').count());
+    assert.deepEqual(errors,[]);
+  },()=>{window.KDMC_AUTH_CONFIG={url:'https://auth-test.supabase.co',anonKey:'public-test-key'};}));
+
+  it('fails closed on a Vercel deployment when its auth provider configuration is missing',async()=>withPage(async(page,errors)=>{
+    await page.getByRole('heading',{name:'Sign in to your workspace'}).waitFor();
+    assert.match(await page.locator('#auth-message').innerText(),/configured/i);
+    assert.equal(await page.locator('#auth-form button[type=submit]').isDisabled(),true);
+    assert.equal(await page.locator('#layout').isVisible(),false);
+    assert.deepEqual(errors,[]);
+  },()=>{window.KDMC_AUTH_CONFIG={required:true};}));
+
+  it('maps an authenticated HWC account to only its assigned facility pages and inventory',async()=>withPage(async(page,errors)=>{
+    await page.evaluate(()=>document.dispatchEvent(new CustomEvent('kdmc:authenticated',{detail:{
+      user_id:'user-hwc-a',email:'a@example.gov',display_name:'HWC A Counter',role:'counter',facility_id:'a',
+      facility:{id:'a',name:'HWC A',type:'HWC',parent_id:'x'},scope:[{id:'a',name:'HWC A',type:'HWC',parent_id:'x'}],can_manage_accounts:false
+    }})));
+    await page.getByRole('navigation').getByRole('button',{name:'Facility hierarchy'}).click();
+    const tree=await page.locator('.facility-tree').innerText();
+    assert.match(tree,/HWC A/);
+    assert.doesNotMatch(tree,/UPHC X|HWC B|HWC C/);
+    await page.getByRole('navigation').getByRole('button',{name:'Stock and batches'}).click();
+    assert.deepEqual(await page.locator('.facility-stock-card strong').allTextContents(),['HWC A']);
+    assert.equal(await page.locator('.role-switch').isVisible(),false);
+    assert.deepEqual(errors,[]);
+  }));
+
+  it('maps an authenticated UPHC administrator to its own descendant branch and account page',async()=>withPage(async(page,errors)=>{
+    await page.evaluate(()=>document.dispatchEvent(new CustomEvent('kdmc:authenticated',{detail:{
+      user_id:'user-uphc-x',email:'x@example.gov',display_name:'UPHC X Admin',role:'facility_admin',facility_id:'x',
+      facility:{id:'x',name:'UPHC X',type:'UPHC',parent_id:'kds'},scope:[
+        {id:'x',name:'UPHC X',type:'UPHC',parent_id:'kds'},
+        {id:'a',name:'HWC A',type:'HWC',parent_id:'x'},
+        {id:'b',name:'HWC B',type:'HWC',parent_id:'x'}
+      ],can_manage_accounts:true
+    }})));
+    await page.getByRole('navigation').getByRole('button',{name:'Facility hierarchy'}).click();
+    const tree=await page.locator('.facility-tree').innerText();
+    assert.match(tree,/UPHC X[\s\S]*HWC A[\s\S]*HWC B/);
+    assert.doesNotMatch(tree,/Kalyan Divisional Store|UPHC Y|HWC C|HWC D/);
+    await page.locator('#nav button[data-page="accounts"]').click();
+    assert.ok(await page.getByRole('heading',{name:'Invite an account'}).count());
+    await page.locator('#main form[data-form="account"] select[name="facility"]').selectOption('a');
+    assert.deepEqual(await page.locator('#main form[data-form="account"] select[name="facility"] option').evaluateAll(options=>options.map(o=>o.value)),['x','a','b']);
+    assert.deepEqual(errors,[]);
+  }));
+
+  it('lets a parent counter read its descendant branch while keeping approval tools role-gated',async()=>withPage(async(page,errors)=>{
+    await page.evaluate(()=>document.dispatchEvent(new CustomEvent('kdmc:authenticated',{detail:{
+      user_id:'user-uphc-counter',email:'counter@example.gov',display_name:'UPHC X Counter',role:'counter',facility_id:'x',
+      facility:{id:'x',name:'UPHC X',type:'UPHC',parent_id:'kds'},scope:[
+        {id:'x',name:'UPHC X',type:'UPHC',parent_id:'kds'},
+        {id:'a',name:'HWC A',type:'HWC',parent_id:'x'},
+        {id:'b',name:'HWC B',type:'HWC',parent_id:'x'}
+      ],can_manage_accounts:false
+    }})));
+    await page.getByRole('navigation').getByRole('button',{name:'Facility hierarchy'}).click();
+    const tree=await page.locator('.facility-tree').innerText();
+    assert.match(tree,/UPHC X[\s\S]*HWC A[\s\S]*HWC B/);
+    assert.doesNotMatch(tree,/Kalyan Divisional Store|UPHC Y|HWC C/);
+    await page.getByRole('navigation').getByRole('button',{name:'Stock and batches'}).click();
+    assert.deepEqual(await page.locator('.facility-stock-card strong').allTextContents(),['UPHC X','HWC A','HWC B']);
+    assert.equal(await page.locator('#nav button[data-page="approvals"]').count(),0);
+    assert.deepEqual(errors,[]);
+  }));
+
   it('switches between accessible light and dark themes and remembers the selected theme',async()=>withPage(async(page,errors)=>{
     const initial=await page.evaluate(()=>document.documentElement.dataset.theme);
     const switchLabel=initial==='dark'?'Switch to light mode':'Switch to dark mode';

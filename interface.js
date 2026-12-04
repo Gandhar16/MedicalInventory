@@ -36,16 +36,26 @@
     history:['History','Stock activity recorded within your scope.']
     ,supply:['Supply requests','Approve and dispatch requests for stock from this HWC.'],
     orders:['Order / stock updates','Follow each requested quantity through shipment and receipt.'],
-    hierarchy:['Facility hierarchy','View your facility and the facilities below it.']
+    hierarchy:['Facility hierarchy','View your facility and the facilities below it.'],
+    accounts:['Accounts','Assign named accounts to roles and facilities within your branch.']
   };
   let state;
   try { const saved = JSON.parse(localStorage.getItem(storeKey)); if(saved?.catalog)Object.assign(K.items,saved.catalog); state = saved?.version === 1 ? saved : K.init(); }
   catch { state = K.init(); }
-  let role = 'a', tab = 'home', openRequest = null, flashTimer, stockSite = '', stockView = 'category', insightsDays='30', selectedPatientId='';
+  let role = 'a', tab = 'home', openRequest = null, flashTimer, stockSite = '', stockView = 'category', insightsDays='30', selectedPatientId='', authProfile=null, managedAccounts=[],accountsTotal=0,accountsPage=0,accountsSearch='',accountsFacility='',accountsRole='';
+  const canSeeSite = site => {
+    if(authProfile)return (authProfile.scope||[]).some(entry=>entry.id===site);
+    const assigned=K.roles[role],rootType=K.facilities[assigned?.site]?.type;
+    if(['counter','reader'].includes(assigned?.kind)&&rootType!=='HWC')return K.inBranch(assigned.site,site);
+    return K.canSeeSite(role,site);
+  };
   function loadPatients(){try{const saved=JSON.parse(localStorage.getItem(patientStoreKey));return Array.isArray(saved)?saved.filter(p=>p&&p.id&&p.name):[];}catch{return[];}}
   let patients=loadPatients();
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const own = () => K.roles[role].site;
+  const accountRoleLabels={facility_admin:'Facility administrator',supervisor:'Facility supervisor',counter:'Stock counter',reader:'Read only',purchase:'CDS Purchase Department',cpo:'Chief Pharmacy Officer',mo:'Medical Officer',moh:'Medical Officer of Health',dc:'Deputy Commissioner',ac:'Adjunct Commissioner',com:'Commissioner'};
+  const accountRolesForFacility=site=>site==='cds'?['facility_admin','supervisor','reader','purchase','cpo','mo','moh','dc','ac','com']:
+    ['facility_admin','supervisor','reader',...(['HWC','UPHC','RPHC'].includes(K.facilities[site]?.type)?['counter']:[])];
   const date = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(new Date(value));
   const moment = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(value));
   const quantity = (n,item) => '<span class="number">'+esc(K.fmt(n).toLocaleString('en-IN'))+'</span> '+esc(K.items[item].unit);
@@ -104,8 +114,8 @@
   const reqKeys = (req,line) => 'data-request="'+req.id+'" data-line="'+line.id+'"';
   const ownRequests = () => state.requests.filter(req=>req.site===own());
   const ownReceipts = () => state.transfers.filter(t=>t.dest===own()&&K.readyToReceive(t));
-  const manageable = () => state.transfers.filter(t=>K.canManageTransfer(role,t));
-  const branchLines = () => state.requests.filter(req=>K.canSeeSite(role,req.site))
+  const manageable = () => state.transfers.filter(t=>K.canManageTransfer(role,t)&&(canSeeSite(t.source)||canSeeSite(t.dest)));
+  const branchLines = () => state.requests.filter(req=>canSeeSite(req.site))
     .flatMap(req=>req.lines.map(line=>({req,line})));
   const officerRank = role => K.chain.indexOf(role);
   const seesCurrentDesk = line => officerRank(role) >= line.case.step;
@@ -116,17 +126,18 @@
       (K.canReview(role,req,line,state)||K.canOfficer(role,line)||K.canAct(role,line,req)) && K.outstanding(line)>0);
   }
   function pages() {
-    if (K.canPurchase(role)) return ['home','intake','stock','history'];
-    if (K.roles[role].kind==='officer') return ['home','insights','approvals','stock','hierarchy','patients','alerts','history'];
+    if (K.canPurchase(role)) return ['home','intake','stock','history',...(authProfile?.can_manage_accounts?['accounts']:[])];
+    if (K.roles[role].kind==='officer') return ['home','insights','approvals','stock','hierarchy','patients','alerts','history',...(authProfile?.can_manage_accounts?['accounts']:[])];
     const result=['home','stock','hierarchy'];
-    if (K.canCounter(role) || role==='kds' || role==='dds' || K.roles[role].kind==='reader') result.push('requests');
+    if (K.canCounter(role) || ['kds','dds'].includes(role) || K.facilities[own()]?.type==='DS' || K.roles[role].kind==='reader') result.push('requests');
     if (K.canReceive(role)) result.push('receive');
     if (K.canCounter(role)) result.push('dispense','dispensingHistory');
     if (K.isFacilitySupervisor(role)) result.push('approvals','transfers');
     if (K.facilities[own()]?.type==='HWC') result.push('supply','transfers');
     result.push('orders');
-    if (role==='cds') result.splice(1,0,'insights');
+    if (own()==='cds'&&K.isFacilitySupervisor(role)) result.splice(1,0,'insights');
     result.push('patients');
+    if(authProfile?.can_manage_accounts)result.push('accounts');
     return [...result,'alerts','history'];
   }
   function notify(text,error=false) {
@@ -156,7 +167,7 @@
   function render() {
     if (!pages().includes(tab)) tab='home';
     const person = K.roles[role];
-    const counters={approvals:inbox().length,receive:ownReceipts().length,alerts:K.alerts(state,role).length};
+    const counters={approvals:inbox().length,receive:ownReceipts().length,alerts:K.alerts(state,role).filter(alert=>canSeeSite(alert.site)).length};
     document.querySelector('#scope').textContent=person.kind==='officer'?'Officer workspace':person.kind==='supervisor'?'Store supervisor':'Facility workspace';
     nav.innerHTML=pages().map(page=>'<button type="button" data-action="go" data-page="'+page+'" '+(tab===page?'aria-current="page"':'')+
       '>'+esc(headings[page][0])+(counters[page]?'<span class="count">'+counters[page]+'</span>':'')+'</button>').join('');
@@ -180,7 +191,7 @@
   };
   function homeScreen() {
     const canApprove=pages().includes('approvals'), ownTurn=canApprove?inbox().length:ownReceipts().length;
-    const alerts = K.alerts(state,role);
+    const alerts = K.alerts(state,role).filter(alert=>canSeeSite(alert.site));
     const hero = '<section class="hero"><div><div class="eyebrow">KDMC facility network</div><h2>'+esc(K.roleLabel(role))+
       (K.roles[role].kind==='counter' && role!=='xentry'?' counter':'')+'</h2><p>'+
       (canApprove ? 'Review shortage requests and see stock across your assigned branch.' : 'Record incoming supplies and free issues at your facility.')+
@@ -195,7 +206,7 @@
     return hero+'<div class="split">'+work+watch+'</div>';
   }
   function stockScreen() {
-    const sites=Object.keys(K.facilities).filter(site=>K.canSeeSite(role,site));
+    const sites=Object.keys(K.facilities).filter(canSeeSite);
     const siteValue=site=>state.stock.filter(r=>r.site===site&&Number.isFinite(Number(r.unitCost)))
       .reduce((sum,r)=>sum+r.qty*Number(r.unitCost),0);
     if(!stockSite||!sites.includes(stockSite)){
@@ -228,7 +239,7 @@
       (stockView==='all'?allRows():(grouped||'<p class="empty">No batches are recorded at this facility.</p>')));
   }
   function insightsScreen(){
-    const sites=Object.keys(K.facilities).filter(site=>K.canSeeSite(role,site));
+    const sites=Object.keys(K.facilities).filter(canSeeSite);
     const scope=new Set(sites),today=K.today(),cutoff=insightsDays==='all'?null:Date.now()-Number(insightsDays)*86400000;
     const stock=state.stock.filter(row=>scope.has(row.site)),issues=state.dispersals.filter(record=>scope.has(record.site)&&(!cutoff||Date.parse(record.time)>=cutoff));
     const valueOf=rows=>rows.reduce((sum,row)=>sum+row.qty*(Number.isFinite(Number(row.unitCost))?Number(row.unitCost):0),0);
@@ -277,16 +288,26 @@
   }
   function hierarchyScreen() {
     const makeNode=site=>{
-      const children=Object.keys(K.facilities).filter(child=>K.facilities[child].parent===site&&K.inBranch(own(),child));
+      const children=Object.keys(K.facilities).filter(child=>K.facilities[child].parent===site&&canSeeSite(child));
       return '<li><span class="tree-node"><strong>'+esc(K.label(site))+'</strong><span class="muted small">'+esc(K.facilities[site].type)+'</span></span>'+
         (children.length?'<ul>'+children.map(makeNode).join('')+'</ul>':'')+'</li>';
     };
     return section('Your facility and children','<p class="small muted">This view starts at your assigned facility and only expands downward. It does not show parent facilities or sibling branches.</p>'+
       '<ul class="facility-tree">'+makeNode(own())+'</ul>');
   }
+  function accountsScreen(){
+    const sites=Object.keys(K.facilities).filter(canSeeSite);
+    const defaultSite=sites[0]||'';
+    const form=section('Invite an account','<p class="small muted">Accounts can only be assigned to facilities in your management scope. Public self-registration is disabled.</p><form data-form="account" class="fields" style="margin-top:14px"><label>Full name<input name="name" required maxlength="100"></label><label>Work email<input name="email" type="email" required autocomplete="off"></label><label>Facility<select name="facility" required>'+sites.map((site,index)=>'<option value="'+esc(site)+'" '+(index===0?'selected':'')+'>'+esc(K.label(site))+'</option>').join('')+'</select></label><label>Role<select name="accountRole" required>'+accountRolesForFacility(defaultSite).map(value=>'<option value="'+value+'">'+esc(accountRoleLabels[value])+'</option>').join('')+'</select></label><div><button class="button primary" type="submit">Send invitation</button></div></form>');
+    const rows=managedAccounts.map(account=>({cells:[esc(account.display_name||'—'),esc(account.email),esc(K.label(account.facility_id)||account.facility_id),esc(accountRoleLabels[account.role]||account.role),account.active?badge('Active'):badge('Disabled')]}));
+    const filters='<form data-form="account-search" class="table-filters"><label>Search name or email<input name="search" type="search" maxlength="80" value="'+esc(accountsSearch)+'" placeholder="Search within your branch"></label><label>Facility<select name="facility"><option value="">All facilities in my scope</option>'+sites.map(site=>'<option value="'+esc(site)+'" '+(site===accountsFacility?'selected':'')+'>'+esc(K.label(site))+'</option>').join('')+'</select></label><label>Role<select name="role"><option value="">All roles</option>'+Object.entries(accountRoleLabels).map(([value,label])=>'<option value="'+value+'" '+(value===accountsRole?'selected':'')+'>'+esc(label)+'</option>').join('')+'</select></label><button class="button" type="submit">Apply filters</button></form>';
+    const first=accountsTotal?accountsPage*100+1:0,last=Math.min((accountsPage+1)*100,accountsTotal);
+    const pager='<div class="actions between" style="margin-top:12px"><span class="small muted">'+first+'–'+last+' of '+accountsTotal+' accounts</span><div class="actions">'+button('Previous','accounts-page','data-page="'+Math.max(0,accountsPage-1)+'" '+(accountsPage===0?'disabled':''))+' '+button('Next','accounts-page','data-page="'+(accountsPage+1)+'" '+(last>=accountsTotal?'disabled':''))+'</div></div>';
+    return form+section('Accounts in your scope',filters+table(['Name','Email','Assigned facility','Role','Status'],rows,'No accounts found in your scope.',false)+pager);
+  }
   function requestsScreen() {
     const writable=K.canCounter(role)||role==='kds'||role==='dds';
-    const childOptions=K.isFacilitySupervisor(role)?Object.keys(K.facilities).filter(id=>K.facilities[id].parent===own())
+    const childOptions=K.isFacilitySupervisor(role)?Object.keys(K.facilities).filter(id=>K.facilities[id].parent===own()&&canSeeSite(id))
       .map(id=>'<option value="'+id+'">'+esc(K.label(id))+'</option>').join(''):'';
     const form=writable?section('New stock request','<form data-form="request">'+(childOptions?'<label>Request for<select name="destination"><option value="">This facility</option>'+childOptions+'</select></label>':'')+'<div class="form-table" id="request-rows">'+rowForm('request')+
       '</div><label>Reason <textarea name="reason" maxlength="250" placeholder="Optional"></textarea></label><div class="actions" style="margin-top:12px">'+
@@ -348,7 +369,7 @@
     const needs=K.canReview(role,req,line,state) && K.uncovered(state,line)>0;
     const can=(needs||K.canAct(role,line,req)) && K.uncovered(state,line)>0;
     const officer=K.canOfficer(role,line);
-    const sources=K.sources(state,role,req,line);
+    const sources=K.sources(state,role,req,line).filter(row=>canSeeSite(row.site));
     let controls='';
     if (needs || officer) controls='<div class="actions">'+button('Approve',officer?'officer':'decision',keys+' data-decision="yes"','primary')+
       button('Reject',officer?'officer':'decision',keys+' data-decision="no"','danger')+'</div>';
@@ -363,7 +384,7 @@
           '" step="any" required></label><div><button class="button primary" type="submit">Reserve from source</button></div></div></form>'+
           '<p class="rule" style="margin-top:12px">Transferable quantity excludes other reservations and protects an HWC’s minimum.</p>';
       }
-      const childRows=K.sortSources(state.stock.filter(row=>row.item===line.item&&row.site!==(req.destination||req.site)&&K.facilities[row.site]?.parent===own()&&
+      const childRows=K.sortSources(state.stock.filter(row=>row.item===line.item&&row.site!==(req.destination||req.site)&&canSeeSite(row.site)&&K.facilities[row.site]?.parent===own()&&
         K.facilities[row.site]?.type==='HWC'&&K.transferable(state,row)>0),req.destination||req.site);
       if(childRows.length){
         const opts=childRows.map(row=>'<option value="'+esc(row.site+'|'+row.batch)+'" data-cap="'+Math.min(K.transferable(state,row),K.uncovered(state,line))+'">'+
@@ -386,7 +407,7 @@
       quantity(K.commitment(state,line),line.item),quantity(K.uncovered(state,line),line.item),badge(caseLabel(line)),controls||'<span class="muted">No action</span>'];
   }
   function approvalsScreen() {
-    const available=state.requests.filter(req=>K.canSeeSite(role,req.site));
+    const available=state.requests.filter(req=>canSeeSite(req.site));
     const active=available.find(req=>req.id===openRequest);
     if(active){
       const detail=section('Order '+active.id,'<div class="stack"><p class="muted small"><strong>Placed:</strong> '+esc(moment(active.time))+'</p>'+
@@ -422,7 +443,7 @@
     }),'No transfers in this branch.',{searchLabel:'Search transfer, item, batch or facility',selects:[{label:'Transfer status',options:['Reserved','Staged','In transit','Received','Closed short'],getValue:r=>r.status}]}));
   }
   function ordersScreen() {
-    const rows=state.transfers.filter(t=>K.canSeeSite(role,t.source)||K.canSeeSite(role,t.dest));
+    const rows=state.transfers.filter(t=>canSeeSite(t.source)||canSeeSite(t.dest));
     return section('Order and stock update register',table(['Order / transfer','Item','Batch / expiry','Source → destination','Sent','Received','Status'],rows.map(t=>({cells:[
       esc(t.req+' / '+t.id),esc(K.items[t.item].name),esc(t.batch+' · '+date(t.expiry)),esc(K.label(t.source)+' → '+K.label(t.dest)),
       quantity(t.status==='Reserved'?0:t.qty,t.item),quantity(t.received,t.item),badge(t.status)+
@@ -451,24 +472,39 @@
       section('Goods receipt history',table(['When (IST)','Batch and receipt details'],state.history.filter(h=>h.kind==='CDS goods receipt').map(h=>[esc(moment(h.time)),esc(h.detail)]),'No external receipts recorded.'));
   }
   function alertsScreen() {
-    const active=K.alerts(state,role);
+    const active=K.alerts(state,role).filter(alert=>canSeeSite(alert.site));
     const delivery=['supervisor','reader'].includes(K.roles[role].kind);
     return section('Current stock alerts',table(['Alert','Facility','Item','Details','Notification'],active.map(x=>({cells:[
       badge(x.title),esc(K.label(x.site)),esc(K.items[x.item].name),esc(x.detail),(delivery?'Dashboard · Email preview':'Dashboard')
     ],type:x.title})),'No active alerts in your scope.',{searchLabel:'Search facility, medicine or batch',selects:[{label:'Alert type',options:['Low stock','Near expiry','Expired','Missing shipment stock'],getValue:r=>r.type}]}))+(delivery?'<p class="small muted" style="margin-top:12px">Email is previewed in this demo. Messages are not sent.</p>':'');
   }
   function historyScreen() {
-    const rows=state.history.filter(h=>K.canSeeSite(role,h.site)&&
+    const rows=state.history.filter(h=>canSeeSite(h.site)&&
       (K.roles[role].kind==='supervisor'||K.roles[role].kind==='officer'||['Request submitted','Stock received','Free issue confirmed'].includes(h.kind))&&
       (!Object.values(K.officers).includes(h.staff)||K.chain.findIndex(key=>K.label(key)===h.staff)<=officerRank(role)));
-    const reqs=state.requests.filter(req=>K.canSeeSite(role,req.site));
+    const reqs=state.requests.filter(req=>canSeeSite(req.site));
     return section('Request details',table(['Order','Requested by','Placed','Items and status','Dispensing history'],reqs.map(req=>({cells:[esc(req.id),esc(req.requestedBy||K.label(req.site)),esc(moment(req.time)),req.lines.map(line=>esc(K.items[line.item].name)+' · '+quantity(line.qty,line.item)+' · '+badge(line.decision)).join('<br>'),state.dispersals.filter(d=>d.site===req.site).flatMap(d=>d.rows.filter(item=>req.lines.some(line=>line.item===item.item)).map(item=>esc(K.items[item.item].name)+' · '+quantity(item.qty,item.item)+' · '+esc(d.patient.name)+' · '+esc(moment(d.time)))).join('<br>')||'—'],searchText:req.id+' '+req.site})),'No requests in scope.',{searchLabel:'Search order or requester'}))+
       section('Activity history',table(['When (IST)','Facility','Action','Reference','Recorded by'],rows.map(h=>({cells:[
       esc(moment(h.time)),esc(K.label(h.site)),esc(h.kind),esc(h.detail),esc(h.staff)],action:h.kind})),'No activity recorded for this role.',{searchLabel:'Search activity, reference or facility',selects:[{label:'Action',options:[...new Set(rows.map(h=>h.kind))].sort(),getValue:r=>r.action}]}));
   }
   const screens={home:homeScreen,stock:stockScreen,insights:insightsScreen,hierarchy:hierarchyScreen,requests:requestsScreen,receive:receiveScreen,
     dispense:dispenseScreen,dispensingHistory:dispensingHistoryScreen,patients:patientsScreen,approvals:approvalsScreen,transfers:transfersScreen,
-    supply:supplyScreen,orders:ordersScreen,intake:intakeScreen,alerts:alertsScreen,history:historyScreen};
+    supply:supplyScreen,orders:ordersScreen,intake:intakeScreen,alerts:alertsScreen,history:historyScreen,accounts:accountsScreen};
+
+  async function refreshAccounts(){try{const result=await window.KDMCAuth.listAccounts({page:accountsPage,page_size:100,search:accountsSearch,facility_id:accountsFacility,role:accountsRole});managedAccounts=result.accounts;accountsTotal=result.total;if(tab==='accounts')render();}catch(error){notify(error.message,true);}}
+  document.addEventListener('kdmc:authenticated',event=>{
+    const profile=event.detail;authProfile=profile;
+    (profile.scope||[]).forEach(site=>{K.facilities[site.id]={name:site.name,type:site.type,...(site.parent_id?{parent:site.parent_id}:{})};});
+    const id=profile.role==='facility_admin'&&profile.facility_id==='cds'?'cds':profile.role==='purchase'?'purchase':
+      ['cpo','mo','moh','dc','ac','com'].includes(profile.role)?profile.role:'account_'+profile.user_id;
+    const kind=profile.role==='facility_admin'?'supervisor':profile.role==='purchase'?'purchase':
+      ['cpo','mo','moh','dc','ac','com'].includes(profile.role)?'officer':profile.role;
+    K.roles[id]={site:profile.facility_id,kind,label:profile.role==='facility_admin'?profile.facility.name+' · Administrator':
+      profile.role==='supervisor'?profile.facility.name+' · Supervisor':
+      profile.role==='counter'?profile.facility.name+' · Counter':profile.role==='reader'?profile.facility.name+' · Read only':undefined};
+    role=id;roleSelect.closest('.role-switch').hidden=true;tab='home';openRequest=null;stockSite='';render();
+    if(profile.can_manage_accounts)refreshAccounts();
+  });
 
   const optionsFor = (ids) => ids.map(id=>'<option value="'+id+'">'+esc(K.roleLabel(id))+'</option>').join('');
   roleSelect.innerHTML='<optgroup label="HWC counters">'+optionsFor(['a','b','c','d','e','f','aread'])+
@@ -476,12 +512,13 @@
     '</optgroup><optgroup label="Distribution">'+optionsFor(['kds','dds','cds','purchase'])+
     '</optgroup><optgroup label="Officer approvals">'+optionsFor(Object.keys(K.officers))+'</optgroup>';
   roleSelect.value=role;
-  roleSelect.addEventListener('change',()=>{role=roleSelect.value;openRequest=null;stockSite='';tab='home';render();});
+  roleSelect.addEventListener('change',()=>{if(authProfile)return;role=roleSelect.value;openRequest=null;stockSite='';tab='home';render();});
   document.addEventListener('click',event=>{
     const trigger=event.target.closest('[data-action]');
     if(!trigger)return;
     const {action,page,request,line,transfer,decision,kind}=trigger.dataset;
     if(action==='go'){tab=page;render();main.querySelector('h1')?.focus();return;}
+    if(action==='accounts-page'){accountsPage=Number(trigger.dataset.page)||0;refreshAccounts();return;}
     if(action==='stock-facility'){stockSite=trigger.dataset.site;stockView='category';render();return;}
     if(action==='stock-back'){stockSite='';render();return;}
     if(action==='stock-view'){stockView=trigger.dataset.view==='all'?'all':'category';render();return;}
@@ -536,6 +573,12 @@
   });
   document.addEventListener('change',event=>{
     const elem=event.target;
+    if(elem.name==='facility'&&elem.form?.dataset.form==='account'){
+      const roleField=elem.form.elements.accountRole,current=roleField.value,choices=accountRolesForFacility(elem.value);
+      roleField.innerHTML=choices.map(value=>'<option value="'+value+'">'+esc(accountRoleLabels[value])+'</option>').join('');
+      if(choices.includes(current))roleField.value=current;
+      return;
+    }
     if(elem.id==='stock-site'){stockSite=elem.value;render();return;}
     if(elem.matches('[data-table-filter]')){applyTableFilters(elem.closest('.section'));return;}
     if(elem.matches('[data-facility-type]')){applyFacilityFilters();return;}
@@ -559,6 +602,15 @@
     const data=new FormData(form);
     const val=key=>String(data.get(key)||'');
     const kind=form.dataset.form;
+    if(kind==='account-search'){
+      accountsSearch=val('search').trim();accountsFacility=val('facility');accountsRole=val('role');accountsPage=0;refreshAccounts();return;
+    }
+    if(kind==='account'){
+      window.KDMCAuth.createAccount({display_name:val('name'),email:val('email'),facility_id:val('facility'),role:val('accountRole')})
+        .then(()=>{notify('Invitation sent and the account assigned.');form.reset();refreshAccounts();})
+        .catch(error=>notify(error.message,true));
+      return;
+    }
     if(kind==='patient'){
       try{const profile=savePatientProfile({id:localId(),name:val('name'),phone:val('phone'),address:val('address'),aadhaar:val('aadhaar')});selectedPatientId=profile.id;render();notify('Patient saved in this browser’s shared demo directory.');}
       catch(error){notify(error.message,true);}return;

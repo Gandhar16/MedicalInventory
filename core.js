@@ -48,7 +48,7 @@ const KDMC = (() => {
     vial30:{name:'Injection vial · 30 mL',size:'30 mL',unit:'vials',whole:true,category:'Vials'}
   };
   const roleLabel = id => officers[id] || (id === 'cds' ? 'CDS · Head' : id === 'purchase' ? 'CDS · Purchase Department' : id === 'aread' ? 'HWC A · Read only' :
-    id === 'xentry' ? 'UPHC X · Counter' : facilities[id]?.name);
+    id === 'xentry' ? 'UPHC X · Counter' : roles[id]?.label || facilities[id]?.name);
   const label = id => facilities[id]?.name || officers[id] || id;
   function inBranch(root,site) {
     for (let current = site; current; current = facilities[current]?.parent) if (current === root) return true;
@@ -58,7 +58,8 @@ const KDMC = (() => {
     ? inBranch(roles[role].site,site) : roles[role].site === site;
   const isFacilitySupervisor = role => roles[role].kind === 'supervisor';
   const canPurchase = role => roles[role]?.kind === 'purchase';
-  const canReceive = role => canCounter(role) || ['kds','dds','cds'].includes(role);
+  const canReceive = role => canCounter(role) || ['kds','dds','cds'].includes(role) ||
+    (isFacilitySupervisor(role) && facilities[roles[role].site]?.type === 'DS');
   const canCounter = role => ['counter','supervisor'].includes(roles[role].kind)
     && ['HWC','UPHC','RPHC'].includes(facilities[roles[role].site].type);
   const fmt = value => Number(Number(value).toFixed(4));

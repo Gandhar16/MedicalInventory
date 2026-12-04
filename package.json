@@ -4,9 +4,14 @@
   "scripts": {
     "test": "node build.cjs && node --test --test-concurrency=1 tests/*.test.cjs",
     "test:core": "node --test tests/core.test.cjs",
-    "test:browser": "node build.cjs && node --test tests/browser.test.cjs"
+    "test:browser": "node build.cjs && node --test tests/browser.test.cjs",
+    "facilities:prepare": "node scripts/prepare-facility-roster.js"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "playwright": "^1.65.2"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0"
   }
 }
